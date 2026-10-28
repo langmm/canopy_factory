@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: rgba(15, 22, 40, 0.86);
+    --border: rgba(120, 150, 200, 0.22);
+    --text: #e6edf7;
+    --muted: #9fb0c9;
+    --accent: #7fd17f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--text); }
+  #viewer { position: fixed; inset: 0; }
+  #panel {
+    position: fixed; top: 14px; left: 14px; z-index: 10;
+    width: min(320px, calc(100vw - 28px));
+    padding: 14px 16px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+  }
+  #panel h1 { margin: 0 0 2px; font-size: 15px; font-weight: 650; letter-spacing: 0.1px; }
+  #panel .sub { margin: 0 0 10px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 7px 0; font-size: 12px; }
+  .row label { color: var(--muted); }
+  select, button {
+    font: inherit; font-size: 12px; color: var(--text);
+    background: rgba(255,255,255,0.07);
+    border: 1px solid var(--border);
+    border-radius: 7px; padding: 4px 7px;
+  }
+  button { cursor: pointer; }
+  button:hover { background: rgba(255,255,255,0.13); }
+  input[type="checkbox"] { accent-color: var(--accent); }
+  #stats { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+  #stats b { color: var(--text); font-weight: 600; }
+  #error {
+    position: fixed; inset: 0; z-index: 20; display: none;
+    align-items: center; justify-content: center; padding: 30px;
+    background: rgba(6, 10, 20, 0.95); color: #ffb4b4; font-size: 14px;
+    text-align: center; white-space: pre-wrap;
+  }
+  @media (max-width: 560px) {
+    #panel { top: 8px; left: 8px; width: calc(100vw - 16px); padding: 11px 12px; }
+    #stats { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="viewer"></div>
+<div id="panel">
+  <h1>__TITLE__</h1>
+  <p class="sub">L-system canopy rendered with three.js (offline)</p>
+  <div class="row">
+    <label for="colormode">Color</label>
+    <select id="colormode">
+      <option value="original">Original</option>
+      <option value="component">Component</option>
+      <option value="height">Height</option>
+    </select>
+  </div>
+  <div class="row">
+    <label for="autorotate">Auto-rotate</label>
+    <input type="checkbox" id="autorotate" checked>
+  </div>
+  <div class="row">
+    <label for="wireframe">Wireframe</label>
+    <input type="checkbox" id="wireframe">
+  </div>
+  <div class="row">
+    <button id="reset" type="button">Reset view</button>
+    <button id="toggle-ui" type="button">Hide panel</button>
+  </div>
+  <div id="stats">__STATS__</div>
+</div>
+<div id="error"></div>
+<script>__THREE_JS__</script>
+<script>__ORBIT_CONTROLS__</script>
+<script>
+"use strict";
+const DATA = __CANOPY_DATA__;
+
+function fail(message) {
+  const box = document.getElementById("error");
+  box.textContent = message;
+  box.style.display = "flex";
+}
+
+try {
+  if (typeof THREE === "undefined") {
+    throw new Error("three.js failed to load.");
+  }
+
+  const meta = DATA.metadata || {};
+  const bounds = meta.bounds || {min: [0, 0, 0], max: [1, 1, 1]};
+  const min = new THREE.Vector3().fromArray(bounds.min);
+  const max = new THREE.Vector3().fromArray(bounds.max);
+  const center = new THREE.Vector3().addVectors(min, max).multiplyScalar(0.5);
+  const size = new THREE.Vector3().subVectors(max, min);
+  const maxDim = Math.max(size.x, size.y, size.z, 1e-6);
+
+  const container = document.getElementById("viewer");
+  const renderer = new THREE.WebGLRenderer({antialias: true, alpha: false});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if ("outputEncoding" in renderer) {
+    renderer.outputEncoding = THREE.sRGBEncoding;
+  }
+  if ("toneMapping" in renderer) {
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+  }
+  container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b1020);
+  scene.fog = new THREE.Fog(0x0b1020, maxDim * 8, maxDim * 22);
+
+  const camera = new THREE.PerspectiveCamera(
+    45, window.innerWidth / window.innerHeight,
+    Math.max(maxDim / 1000, 0.001), maxDim * 200
+  );
+
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.autoRotate = true;
+  controls.autoRotateSpeed = 0.7;
+  controls.screenSpacePanning = true;
+  controls.minDistance = maxDim * 0.05;
+  controls.maxDistance = maxDim * 40;
+
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x223044, 0.95);
+  hemi.position.set(0, maxDim, 0);
+  scene.add(hemi);
+
+  const key = new THREE.DirectionalLight(0xffffff, 1.15);
+  key.position.set(maxDim * 1.6, maxDim * 2.2, maxDim * 1.4);
+  scene.add(key);
+
+  const fill = new THREE.DirectionalLight(0x9fc4ff, 0.45);
+  fill.position.set(-maxDim * 1.8, maxDim * 0.8, -maxDim * 1.2);
+  scene.add(fill);
+
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(maxDim * 1.15, 72),
+    new THREE.MeshBasicMaterial({color: 0x101a2e, transparent: true, opacity: 0.9})
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(center.x, min.y - maxDim * 0.002, center.z);
+  scene.add(ground);
+
+  const grid = new THREE.GridHelper(
+    maxDim * 2.3, 24, 0x2f4368, 0x1b2740
+  );
+  grid.position.set(center.x, min.y, center.z);
+  scene.add(grid);
+
+  function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  const PALETTE = [
+    0x6fbf73, 0xc9a35b, 0xd96b5f, 0x7f9cd9, 0xb07fd1,
+    0x5fc2b5, 0xd1a74f, 0x8ccf62, 0xcf7fb5, 0x9bb0c9
+  ];
+
+  function heightColor(t) {
+    const stops = [
+      [0.08, 0.20, 0.38],
+      [0.18, 0.52, 0.32],
+      [0.72, 0.78, 0.20],
+      [0.90, 0.46, 0.12],
+      [0.82, 0.16, 0.12]
+    ];
+    const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+    const i = Math.min(Math.floor(x), stops.length - 2);
+    const f = x - i;
+    return [
+      stops[i][0] + f * (stops[i + 1][0] - stops[i][0]),
+      stops[i][1] + f * (stops[i + 1][1] - stops[i][1]),
+      stops[i][2] + f * (stops[i + 1][2] - stops[i][2])
+    ];
+  }
+
+  const records = [];
+  const root = new THREE.Group();
+  scene.add(root);
+
+  DATA.components.forEach(function (comp, ci) {
+    const positions = new Float32Array(comp.positions);
+    const indices = comp.indices.length > 65535
+      ? new Uint32Array(comp.indices)
+      : new Uint16Array(comp.indices);
+    const original = comp.colors
+      ? new Float32Array(comp.colors)
+      : new Float32Array(positions.length);
+    const fallback = new THREE.Color(PALETTE[ci % PALETTE.length]);
+    if (!comp.colors) {
+      for (let i = 0; i < original.length; i += 3) {
+        original[i] = fallback.r;
+        original[i + 1] = fallback.g;
+        original[i + 2] = fallback.b;
+      }
+    }
+    for (let i = 0; i < original.length; i++) {
+      original[i] = srgbToLinear(original[i]);
+    }
+
+    const componentColors = new Float32Array(original.length);
+    const ccolor = comp.color
+      ? new THREE.Color(comp.color[0], comp.color[1], comp.color[2])
+      : fallback;
+    ccolor.convertSRGBToLinear();
+    for (let i = 0; i < componentColors.length; i += 3) {
+      componentColors[i] = ccolor.r;
+      componentColors[i + 1] = ccolor.g;
+      componentColors[i + 2] = ccolor.b;
+    }
+
+    const hmin = min.y;
+    const hspan = Math.max(size.y, 1e-6);
+    const heightColors = new Float32Array(original.length);
+    for (let i = 0; i < heightColors.length; i += 3) {
+      const t = (positions[i + 1] - hmin) / hspan;
+      const c = heightColor(t);
+      heightColors[i] = srgbToLinear(c[0]);
+      heightColors[i + 1] = srgbToLinear(c[1]);
+      heightColors[i + 2] = srgbToLinear(c[2]);
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geom.setAttribute("color", new THREE.BufferAttribute(original.slice(), 3));
+    geom.setIndex(new THREE.BufferAttribute(indices, 1));
+    geom.computeVertexNormals();
+
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
+      metalness: 0.0,
+      transparent: false
+    });
+
+    const instances = DATA.instances || [[0, 0, 0]];
+    let object;
+    if (instances.length > 1) {
+      object = new THREE.InstancedMesh(geom, mat, instances.length);
+      const m = new THREE.Matrix4();
+      instances.forEach(function (offset, ii) {
+        m.makeTranslation(offset[0], offset[1], offset[2]);
+        object.setMatrixAt(ii, m);
+      });
+      object.instanceMatrix.needsUpdate = true;
+      object.frustumCulled = false;
+    } else {
+      object = new THREE.Mesh(geom, mat);
+      const off = instances[0] || [0, 0, 0];
+      object.position.set(off[0], off[1], off[2]);
+    }
+    object.name = comp.name;
+    root.add(object);
+    records.push({
+      name: comp.name,
+      object: object,
+      material: mat,
+      geometry: geom,
+      colors: {
+        original: original,
+        component: componentColors,
+        height: heightColors
+      }
+    });
+  });
+
+  function setColorMode(mode) {
+    records.forEach(function (rec) {
+      const arr = rec.colors[mode] || rec.colors.original;
+      rec.geometry.setAttribute(
+        "color", new THREE.BufferAttribute(arr.slice(), 3)
+      );
+      rec.geometry.attributes.color.needsUpdate = true;
+      rec.material.vertexColors = true;
+      rec.material.needsUpdate = true;
+    });
+  }
+
+  function fitView() {
+    const dist = maxDim /
+      (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+    const dir = new THREE.Vector3(0.72, 0.48, 1.0).normalize();
+    camera.position.copy(center).addScaledVector(dir, dist * 1.55);
+    controls.target.copy(center);
+    controls.update();
+  }
+
+  document.getElementById("colormode").addEventListener("change", function (e) {
+    setColorMode(e.target.value);
+  });
+  document.getElementById("autorotate").addEventListener("change", function (e) {
+    controls.autoRotate = e.target.checked;
+  });
+  document.getElementById("wireframe").addEventListener("change", function (e) {
+    records.forEach(function (rec) {
+      rec.material.wireframe = e.target.checked;
+      rec.material.needsUpdate = true;
+    });
+  });
+  document.getElementById("reset").addEventListener("click", fitView);
+  document.getElementById("toggle-ui").addEventListener("click", function (e) {
+    const panel = document.getElementById("panel");
+    const hidden = panel.style.display === "none";
+    panel.style.display = hidden ? "" : "none";
+    e.target.textContent = hidden ? "Hide panel" : "Show panel";
+  });
+
+  window.addEventListener("resize", function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  fitView();
+
+  function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  animate();
+} catch (err) {
+  console.error(err);
+  fail("Unable to render the canopy.\n" + (err && err.message ? err.message : err));
+}
+</script>
+</body>
+</html>

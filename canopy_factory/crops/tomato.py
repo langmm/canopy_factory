@@ -1,4 +1,5 @@
 import numpy as np
+from yggdrasil_rapidjson.units import Quantity
 from canopy_factory.crops.dicot import DicotGenerator
 
 
@@ -15,7 +16,7 @@ class TomatoGenerator(DicotGenerator):
         ApexBLast=1,
         BranchBLast=-1,
         BranchNPeriod=1,
-        BranchPlastocron=2,
+        BranchPlastocron=Quantity(2.0, 'days'),
         NodeSubcomponents=[
             'CotyledonComplex', 'CompoundLeaf', 'FruitCluster',
         ],

@@ -24,6 +24,7 @@ pyshp = "*"
 pyyaml = "*"
 scipy = "*"
 simulatr = "*"
+tzdata = "*"
 yggdrasil-rapidjson = "*"
 yggdrasil-python-rapidjson = "*"
 # yggdrasil
@@ -67,6 +68,68 @@ build-conda = {
     cmd = "pixi publish --path recipe --target-dir build",
     description = "Build the conda package with pixi publish"
 }
+regenerate-lpy = {
+    cmd = "python -m canopy_factory parametrize all --overwrite-lpy-model",
+    description = "Regenerate the lpy models for all of the crops",
+}
+reprocess-maize-data = {
+    cmd = "python scripts/process_CROPPS_maize_data.py --overwrite",
+    description = "Reprocess the existing maize data for all years",
+}
+regenerate-param-maize = {
+    cmd = "python -m canopy_factory parametrize maize --data-year all --id all --overwrite-parametrize",
+    description = "Regenerate parameter files for all years",
+    depends-on = ["reprocess-maize-data"],
+}
+# UNTESTED
+generate-maize-unique = {
+    cmd = "python -m canopy_factory generate maize --canopy unique --output-generate",
+    description = "Generate a canopy from unique plants",
+}
+# UNTESTED
+totals-maize-day = {
+    cmd = "python -m canopy_factory totals maize sun --planting-spec-from-data --overwrite-totals-plot",
+    description = "Plot totals over a day",
+}
+# UNTESTED
+totals-maize-season = {
+    cmd = "python -m canopy_factory totals maize sun --planting-spec-from-data --overwrite-totals-plot --start-age planting",
+    description = "Plot totals over a season",
+}
+# UNTESTED
+animate-maize-day = {
+    cmd = "python -m canopy_factory animate maize sun --planting-spec-from-data",
+    description = "Create an animation of a day",
+}
+animate-maize-season = {
+    cmd = "python -m canopy_factory animate maize sun --planting-spec-from-data --start-age planting",
+    description = "Create an animation of a season",
+}
+# UNTESTED
+totals-maize-day-multi-year = {
+    # cmd = "python -m canopy_factory totals maize sun --data-year all --planting-spec-from-data --normalize-across-years doy",
+    # --canopy virtual for speed
+    depends-on = [
+        {
+            task = "totals-maize-day",
+            args = ["--data-year all", "--normalize-across-years doy"],
+        },
+    ],
+    description = "Plot totals over a day for all years",
+}
+totals-maize-season-multi-year = {
+    # cmd = "python -m canopy_factory totals maize sun --start-age planting --data-year all --overwrite-totals-plot --planting-spec-from-data --normalize-across-years",
+    # --canopy virtual for speed
+    depends-on = [
+        {
+            task = "totals-maize-season",
+            args = ["--data-year all", "--normalize-across-years doy"],
+        },
+    ],
+    description = "Plot totals over a season for all years with dates shifted to a single year",
+}
+
+# pixi run canopy_factory totals maize sun --id B73_WT --planting-date 2026-05-14 --start-age planting --start-year 2026 --canopy virtual --data-year all
 
 [feature.apsimx.dependencies]
 dotnet = ">=8.0.0,<9.0.0"

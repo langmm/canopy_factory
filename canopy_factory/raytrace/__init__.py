@@ -6,6 +6,7 @@ import pprint
 import copy
 import time
 import simulatr
+import datetime
 from yggdrasil_rapidjson import units
 from canopy_factory import utils, arguments
 from canopy_factory.utils import (
@@ -98,6 +99,7 @@ class RayTraceTask(TaskBase):
 
     _query_options_adm = [
         'plantids', 'componentids', 'areas', 'height',
+        'face_color',
     ]
     _query_options_phy = [
         'flux_density', 'flux', 'hits', 'areas', 'height',
@@ -424,6 +426,12 @@ class RayTraceTask(TaskBase):
         r"""np.ndarray: Plant IDs for each face in the mesh."""
         return self.mesh.plantids
 
+    @cached_property
+    def query_values(self):
+        r"""dict: Calculated or loaded query values."""
+        values = self.get_output('raytrace')
+        return self._fill_in_admin_queries(values)
+
     @classmethod
     def adjust_args_internal(cls, args, skip=None, **kwargs):
         r"""Adjust the parsed arguments including setting defaults that
@@ -489,36 +497,50 @@ class RayTraceTask(TaskBase):
             return query_values['HEADER_JSON'][query]
         raise NotImplementedError(query)
 
-    def _fill_in_admin_queries(self, values):
+    def _fill_in_admin_queries(self, values, query=None,
+                               in_place=False):
         r"""Fill in the administrative query values for the mesh.
 
         Args:
             values (dict): Query values for each face.
+            query (str, list, optional): Query value(s) that are required.
+            in_place (bool, optional): If True, add the values to the
+                provided dictionary.
 
         Returns:
             dict: Query values with administrative queries added.
 
         """
-        values = {k: v for k, v in values.items()}
-        for k, v in self.get_face_property(self._query_options_adm).items():
+        if query is None:
+            query = self._query_options_adm
+        elif isinstance(query, str):
+            query = [query]
+        if not in_place:
+            values = {k: v for k, v in values.items()}
+        for k, v in self.get_face_property(query).items():
             if k not in values:
                 values[k] = v
         return values
 
     @classmethod
-    def _fill_in_calculated_queries(cls, values, query):
+    def _fill_in_calculated_queries(cls, values, query, in_place=False):
         r"""Fill in query values that are calculated from other queries.
 
         Args:
             values (dict): Query values for each face.
             query (str, list): Query value(s) that are required.
+            in_place (bool, optional): If True, add the values to the
+                provided dictionary.
 
         """
+        if isinstance(query, str):
+            query = [query]
+        if not in_place:
+            values = {k: v for k, v in values.items()}
         for k in cls._query_options_depends.keys():
             if k in values:
                 continue
-            if (((isinstance(query, list) and k in query)
-                 or query == k)):
+            if k in query:
                 values[k] = cls.extract_query(values, k)
 
     @classmethod
@@ -658,7 +680,7 @@ class RayTraceTask(TaskBase):
             dict: Stats for the specified query(s).
 
         """
-        cls._fill_in_calculated_queries(values, query)
+        cls._fill_in_calculated_queries(values, query, in_place=True)
         if isinstance(query, list):
             return {
                 k: cls.extract_query_stat(
@@ -921,10 +943,10 @@ class RayTraceTask(TaskBase):
             query = [query]
         query_base = set(get_base(k) for k in query)
         if (not prevent_output) or self.output_exists():
-            values = self.get_output('raytrace')
+            values = self.query_values
         else:
             values = self.raytrace_scene(query=list(query_base))
-        values = self._fill_in_admin_queries(values)
+            values = self._fill_in_admin_queries(values)
         out = {}
         if query_sorted['plant_average_'] and per_plant is False:
             per_plant = True
@@ -1120,7 +1142,7 @@ class RayTraceTask(TaskBase):
         if isinstance(query, list):
             return {k: self.get_face_property(k) for k in query}
         out = self.mesh.get_face_property(query)
-        if self.args.canopy == 'virtual':
+        if self.args.canopy == 'virtual' and len(out) > 0:
             out = [out]
             if query == 'plantids':
                 assert out[0].min() == 0
@@ -1130,7 +1152,7 @@ class RayTraceTask(TaskBase):
             else:
                 for ivert in range(1, self.nvirtual + 1):
                     out.append(out[0])
-            out = np.hstack(out)
+            out = np.concatenate(out, axis=0)
         return out
 
     def raytrace_scene(self, query=None):
@@ -1340,6 +1362,7 @@ class RayTraceTask(TaskBase):
         if base:
             out.update(
                 age='mature',
+                planting_spec_from_data=False,
                 **GenerateTask.base_param_class(args)
             )
         else:
@@ -1347,6 +1370,8 @@ class RayTraceTask(TaskBase):
                 id=args.id,
                 data_year=args.data_year,
                 age=args.time.crop_age_string,
+                planting_spec_from_data=getattr(
+                    args, 'planting_spec_from_data', False),
             )
         return out
 
@@ -1406,11 +1431,18 @@ class RenderTask(TaskBase):
             'base_output': 'raytrace',
             'description': 'the rendered image',
             'merge_all': True,
+            'is_plot': True,
         },
         'render_camera': {
             'ext': '.json',
             'base_output': 'generate',
             'description': 'camera properties',
+            'optional': True,
+        },
+        'component_mask': {
+            'ext': '.png',
+            'base_output': 'raytrace',
+            'description': 'component mask in camera view',
             'optional': True,
         },
     }
@@ -1497,7 +1529,10 @@ class RenderTask(TaskBase):
             'background_color', 'color',
             description='that should be used for the scene',
             defaults={'color': 'transparent'},
-            suffix_param={'noteq': 'transparent'},
+            suffix_param={
+                'noteq': 'transparent',
+                'outputs': ['render'],
+            },
         ),
         arguments.DimensionArgumentDescription([
             (('--image-nx', ), {
@@ -1590,6 +1625,10 @@ class RenderTask(TaskBase):
                 'colormap': 'viridis',
                 'colormap_scaling': 'log',
             },
+            suffix_param={
+                'only_for_plots': True,
+                'outputs': ['render'],
+            },
         ),
     ]
 
@@ -1625,14 +1664,14 @@ class RenderTask(TaskBase):
         if vary == 'time':
             if args.start_time.age == args.stop_time.age:
                 return
-            args.scene_age = args.stop_age
+            args.stop_age.update_args(args, name='scene_age')
 
     @property
     def raytracer(self):
         r"""RayTracerBase: Ray tracer."""
         return self.external_tasks['raytrace'].raytracer
 
-    def _render_scene(self, query):
+    def render_scene(self, query):
         r"""Render the scene using a ray tracer.
 
         Args:
@@ -1643,13 +1682,11 @@ class RenderTask(TaskBase):
             np.ndarray: Pixel color data.
 
         """
-        query_values = self.get_output('raytrace')
-        cmap = self.args.render_colormap
-        if not cmap.limits_defined:
-            RayTraceTask.update_color_limits(
-                query, cmap,
-                self.external_tasks['raytrace'].limits[query][cmap.scaling],
-            )
+        query_values = self.external_tasks['raytrace'].query_values
+        if ((query in RayTraceTask._query_options_adm
+             and query not in query_values)):
+            self.external_tasks['raytrace']._fill_in_admin_queries(
+                query_values, query, in_place=True)
         face_values = RayTraceTask.extract_query(query_values, query)
         if isinstance(face_values, units.QuantityArray):
             face_values = np.array(face_values)
@@ -1657,10 +1694,34 @@ class RenderTask(TaskBase):
         if isinstance(pixel_values, units.QuantityArray):
             pixel_values = np.array(pixel_values)
         # self.set_output('pixel_values', pixel_values)
-        pixel_values = (pixel_values.T)[::-1, :]
+        pixel_values = np.swapaxes(pixel_values, 0, 1)[::-1, ...]
+        return pixel_values
+
+    def color_pixels(self, pixel_values, base_color=None):
+        r"""Convert rendered pixel values to RGB colors.
+
+        Args:
+            pixel_values (np.ndarray): Values at each pixel.
+            base_color (np.ndarray, optional): Base color that should be
+                used if the colormap is "lightness". If not provided,
+                the face colors in the mesh will be used.
+
+        Returns:
+            np.ndarray: RGB image data.
+
+        """
+        cmap = self.args.render_colormap
+        colormap = cmap.colormap
+        if cmap.colormap == "lightness":
+            if base_color is None:
+                base_color = (
+                    255 * self.render_scene('face_color')).astype('int64')
+            # colormap = "cividis"
+            # colormap = "Greys_r"
+            colormap = "viridis"
         image = utils.apply_color_map(
             pixel_values,
-            color_map=cmap.colormap,
+            color_map=colormap,
             vmin=cmap.vmin,
             vmax=cmap.vmax,
             scaling=cmap.scaling,
@@ -1668,6 +1729,20 @@ class RenderTask(TaskBase):
             highlight_color=self.args.background_color.value,
             include_alpha=(len(self.args.background_color.value) == 4)
         )
+        if cmap.colormap == "lightness":
+            import colorsys
+            v_rgb_to_hls = np.vectorize(colorsys.rgb_to_hls)
+            v_hls_to_rgb = np.vectorize(colorsys.hls_to_rgb)
+            h0, l0, s0 = v_rgb_to_hls(
+                image[:, :, 0], image[:, :, 1], image[:, :, 2])
+            h, l, s = v_rgb_to_hls(base_color[:, :, 0],
+                                   base_color[:, :, 1],
+                                   base_color[:, :, 2])
+            r, g, b = v_hls_to_rgb(h, l0, s)
+            image[:, :, 0] = r
+            image[:, :, 1] = g
+            image[:, :, 2] = b
+            image[(pixel_values < 0), :] = self.args.background_color.value[:]
         return image
 
     @classmethod
@@ -1711,8 +1786,10 @@ class RenderTask(TaskBase):
             if args.scene_age.args['age']:
                 out['age'] = args.scene_age.args['age']
         else:
+            # TODO: Bug where age in args does not match age in time
+            assert args.age.args['age'] == args.time.args['age']
             out = {
-                'age': args.time.args['age'],
+                'age': args.age.args['age'],
                 'scene_age': args.scene_age.args['age'],
             }
         out['canopy'] = args.canopy
@@ -1830,15 +1907,37 @@ class RenderTask(TaskBase):
         assert not isinstance(self.args.id, list)
         if name == 'render_camera':
             return self._generate_camera()
-        elif name == 'render':
-            if self.args.scene_age.age is not None:
-                before = self.args.output_render.path
-                camera_args = self.get_output('render_camera')
-                for k, v in camera_args.items():
-                    setattr(self.args, k, v)
-                after = self.args.output_render.path
-                assert after == before
-            return self._render_scene(self.args.query)
+        if ((name in ['render', 'component_mask']
+             and self.args.scene_age.age is not None)):
+            before = self.args.output_render.path
+            if before is None:
+                before = self.args.output_render.generate(reset=True)
+            assert before is not None
+            camera_args = self.get_output('render_camera')
+            for k, v in camera_args.items():
+                setattr(self.args, k, v)
+            after = self.args.output_render.path
+            assert after == before
+        if name == 'render':
+            if not self.args.render_colormap.limits_defined:
+                try:
+                    RayTraceTask.update_color_limits(
+                        self.args.query,
+                        self.args.render_colormap,
+                        self.external_tasks['raytrace'].limits[
+                            self.args.query][
+                                self.args.render_colormap.scaling]
+                    )
+                except KeyError:
+                    # TODO: Set limits for admin queries
+                    #   (e.g. componentids)
+                    pass
+            pixel_values = self.render_scene(self.args.query)
+            return self.color_pixels(pixel_values)
+        elif name == "component_mask":
+            pixel_values = self.render_scene("componentids") + 1
+            pixel_values[pixel_values > 0] *= 10
+            return pixel_values.astype("uint8")
         return super(RenderTask, self)._generate_output(name)
 
 
@@ -1906,6 +2005,25 @@ class TotalsTask(ExploreParametersTaskBase):
             'suffix_param': {
                 'value': 'perPlant',
                 'outputs': ['totals_plot'],
+            },
+        }),
+        (('--normalize-across-years', ), {
+            'type': str, 'nargs': '?',
+            'choices': ['start', 'doy'],
+            'const': 'start',
+            'help': (
+                'Shift time values in plots with multiple years '
+                'so that time series all begin on the same day/time '
+                '(\"start\", default) or so that the dates remain the '
+                'same but are adjusted to same year (\"doy\")'
+            ),
+            'suffix_param': {
+                'title': True,
+                'prefix': 'normalizedYears',
+                'cond': lambda x: (
+                    x.normalize_across_years and x.vary == 'time'
+                    and TaskBase.is_value_iterating(x.data_year)
+                ),
             },
         }),
         (('--crop-model', ), {
@@ -2029,8 +2147,13 @@ class TotalsTask(ExploreParametersTaskBase):
         first = (reset or not hasattr(self, '_lines'))
         if first:
             self._lines = {}
-            self._linestyles = {}
-            self._linecolors = {}
+            self._normalized_start = None
+            if ((self.args.normalize_across_years and x
+                 and isinstance(x[0], (datetime.date, datetime.datetime)))):
+                if self.args.normalize_across_years == 'start':
+                    self._normalized_start = x[0]
+                else:
+                    self._normalized_start = x[0].replace(day=1, month=1)
             ax.cla()
         if label is None:
             label = self.args.id
@@ -2091,6 +2214,12 @@ class TotalsTask(ExploreParametersTaskBase):
         line_kws = self.get_line_properties(self.args, **line_prop)
         if plantid is None or self._lines[label][locStr] == 1:
             line_kws['label'] = full_label
+        if self._normalized_start:
+            if self.args.normalize_across_years == 'start':
+                xstart = x[0]
+            else:
+                xstart = x[0].replace(day=1, month=1)
+            x = [xx - xstart + self._normalized_start for xx in x]
         if isinstance(x, list):
             x = np.array(x)
         if isinstance(y, list):

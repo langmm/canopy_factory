@@ -55,7 +55,7 @@ Apex(time,age,n,b,w):
         ageinc = min(generator.AgeInc(),
                      OUTPUT_TIME - (time + age))
         produce Apex(time,age+ageinc,n,b,w)
-    plastochron = generator.ApexPlastocron()
+    plastochron = generator.ApexPlastocron(time,age,n,b,w)
     time = time + age
     if age >= plastochron:
         age = age - plastochron
@@ -187,7 +187,7 @@ Branch(time,age,n,b,w):
         ageinc = min(generator.AgeInc(),
                      OUTPUT_TIME - (time + age))
         produce Branch(time,age+ageinc,n,b,w)
-    plastochron = generator.BranchPlastocron()
+    plastochron = generator.BranchPlastocron(time,age,n,b,w)
     time = time + age
     if age >= plastochron:
         age = age - plastochron
@@ -209,7 +209,23 @@ homomorphism:
 maximum depth: 5
 
 Apex(time,age,n,b,w):
-    produce &(90)@o^(90)
+    component = generator.parameters["Apex"]
+    with component.temporary_index(time,age,n,b,w=w):
+        if not component.CheckProduceComponent(time,age,n,b,w=w):
+            produce [/(0)]
+        if generator.verbose_lpy:
+            print(f"Homomorphism Apex[{age},{n}]")
+        if n > 0:
+            n -= 1
+            plastochron = generator.ApexPlastocron(time,age,n,b)
+            age += plastochron
+            time -= plastochron
+        width = generator.InternodeWidth(time,age,n,b,x=1)
+        if width > 0:
+            nproduce SetColor(generator.InternodeColor(time,age,n,b))
+            nproduce _(width)
+            produce &(90)@o^(90)
+        produce *
 
 Internode(time,age,n,b):
     component = generator.parameters["Internode"]
@@ -342,7 +358,23 @@ Leaf(time,age,n,b):
                 nproduce F(DX)
 
 Branch(time,age,n,b,w):
-    produce &(90)@o^(90)
+    component = generator.parameters["Branch"]
+    with component.temporary_index(time,age,n,b,w=w):
+        if not component.CheckProduceComponent(time,age,n,b,w=w):
+            produce [/(0)]
+        if generator.verbose_lpy:
+            print(f"Homomorphism Branch[{age},{n}]")
+        if n > 0:
+            n -= 1
+            plastochron = generator.BranchPlastocron(time,age,n,b)
+            age += plastochron
+            time -= plastochron
+        width = generator.InternodeWidth(time,age,n,b,x=1)
+        if width > 0:
+            nproduce SetColor(generator.InternodeColor(time,age,n,b))
+            nproduce _(width)
+            produce &(90)@o^(90)
+        produce *
 
 interpretation:
 

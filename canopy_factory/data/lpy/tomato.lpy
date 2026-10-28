@@ -74,7 +74,7 @@ Apex(time,age,n,b,w,np,bp):
         ageinc = min(generator.AgeInc(),
                      OUTPUT_TIME - (time + age))
         produce Apex(time,age+ageinc,n,b,w,np,bp)
-    plastochron = generator.ApexPlastocron()
+    plastochron = generator.ApexPlastocron(time,age,n,b,w,np,bp)
     time = time + age
     if age >= plastochron:
         age = age - plastochron
@@ -465,7 +465,7 @@ Branch(time,age,n,b,w,np,bp):
         ageinc = min(generator.AgeInc(),
                      OUTPUT_TIME - (time + age))
         produce Branch(time,age+ageinc,n,b,w,np,bp)
-    plastochron = generator.BranchPlastocron()
+    plastochron = generator.BranchPlastocron(time,age,n,b,w,np,bp)
     time = time + age
     if age >= plastochron:
         age = age - plastochron
@@ -487,7 +487,23 @@ homomorphism:
 maximum depth: 11
 
 Apex(time,age,n,b,w,np,bp):
-    produce &(90)@o^(90)
+    component = generator.parameters["Apex"]
+    with component.temporary_index(time,age,n,b,w=w,np=np,bp=bp):
+        if not component.CheckProduceComponent(time,age,n,b,w=w,np=np,bp=bp):
+            produce [/(0)]
+        if generator.verbose_lpy:
+            print(f"Homomorphism Apex[{age},{n}]")
+        if n > 0:
+            n -= 1
+            plastochron = generator.ApexPlastocron(time,age,n,b)
+            age += plastochron
+            time -= plastochron
+        width = generator.InternodeWidth(time,age,n,b,x=1)
+        if width > 0:
+            nproduce SetColor(generator.InternodeColor(time,age,n,b))
+            nproduce _(width)
+            produce &(90)@o^(90)
+        produce *
 
 Internode(time,age,n,b):
     component = generator.parameters["Internode"]
@@ -578,7 +594,19 @@ Cotyledon(time,age,n,b):
                 nproduce F(DX)
 
 CompoundLeafApex(time,age,n,b,w,np,bp):
-    produce &(90)@o^(90)
+    component = generator.parameters["CompoundLeafApex"]
+    with component.temporary_index(time,age,n,b,w=w,np=np,bp=bp):
+        if not component.CheckProduceComponent(time,age,n,b,w=w,np=np,bp=bp):
+            produce [/(0)]
+        if generator.verbose_lpy:
+            print(f"Homomorphism CompoundLeafApex[{age},{n}]")
+        if np > 0:
+            np -= 1
+        width = generator.CompoundLeafInternodeWidth(time,age,n,b,x=1)
+        if width > 0:
+            nproduce _(width)
+            produce &(90)@o^(90)
+        produce *
 
 CompoundLeafInternode(time,age,n,b):
     component = generator.parameters["CompoundLeafInternode"]
@@ -686,7 +714,19 @@ FruitClusterPedicel(time,age,n,b):
                 nproduce F(DX)
 
 FruitClusterApex(time,age,n,b,w,np,bp):
-    produce &(90)@o^(90)
+    component = generator.parameters["FruitClusterApex"]
+    with component.temporary_index(time,age,n,b,w=w,np=np,bp=bp):
+        if not component.CheckProduceComponent(time,age,n,b,w=w,np=np,bp=bp):
+            produce [/(0)]
+        if generator.verbose_lpy:
+            print(f"Homomorphism FruitClusterApex[{age},{n}]")
+        if np > 0:
+            np -= 1
+        width = generator.FruitClusterInternodeWidth(time,age,n,b,x=1)
+        if width > 0:
+            nproduce _(width)
+            produce &(90)@o^(90)
+        produce *
 
 FruitClusterInternode(time,age,n,b):
     component = generator.parameters["FruitClusterInternode"]
@@ -898,7 +938,23 @@ Fruit(time,age,n,b):
         produce @O(length)
 
 Branch(time,age,n,b,w,np,bp):
-    produce &(90)@o^(90)
+    component = generator.parameters["Branch"]
+    with component.temporary_index(time,age,n,b,w=w,np=np,bp=bp):
+        if not component.CheckProduceComponent(time,age,n,b,w=w,np=np,bp=bp):
+            produce [/(0)]
+        if generator.verbose_lpy:
+            print(f"Homomorphism Branch[{age},{n}]")
+        if n > 0:
+            n -= 1
+            plastochron = generator.BranchPlastocron(time,age,n,b)
+            age += plastochron
+            time -= plastochron
+        width = generator.InternodeWidth(time,age,n,b,x=1)
+        if width > 0:
+            nproduce SetColor(generator.InternodeColor(time,age,n,b))
+            nproduce _(width)
+            produce &(90)@o^(90)
+        produce *
 
 interpretation:
 

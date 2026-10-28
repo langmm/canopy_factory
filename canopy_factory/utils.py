@@ -18,7 +18,7 @@ from canopy_factory.config import PackageConfig
 from abc import abstractmethod
 from collections import OrderedDict
 from collections.abc import MutableMapping
-from datetime import timedelta, datetime
+import datetime
 import pytz
 import yggdrasil_rapidjson as rapidjson
 from yggdrasil_rapidjson import units
@@ -55,6 +55,7 @@ cfg.setdefaults(
             os.path.dirname(_source_dir), 'tests', 'data'),
         'data': os.path.join(_source_dir, 'data'),
         'lpy': os.path.join(_source_dir, 'data', 'lpy'),
+        'lsys': os.path.join(_source_dir, 'data', 'lsys'),
         'param': os.path.join(_source_dir, 'param'),
     },
     files={
@@ -1277,7 +1278,9 @@ def write_png(data, fname, fmt=None, verbose=False):
     if verbose:
         print(f"Writing image to \"{fname}\"")
     if fmt is None:
-        if data.shape[-1] == 3:
+        if data.ndim == 2 or data.shape[-1] == 1:
+            fmt = 'L'
+        elif data.shape[-1] == 3:
             fmt = 'RGB'
         elif data.shape[-1] == 4:
             fmt = 'RGBA'
@@ -2290,9 +2293,11 @@ def parse_datetime(x):
         datetime.datetime: Date time.
 
     """
-    if isinstance(x, datetime):
+    if isinstance(x, datetime.datetime):
         return x
-    return datetime.fromisoformat(x)
+    if isinstance(x, datetime.date):
+        return datetime.datetime.combine(x, datetime.time.min)
+    return datetime.datetime.fromisoformat(x)
 
 
 class ChoiceArgument:
@@ -2414,7 +2419,7 @@ def parse_timedelta(x, default_units='hrs'):
         datetime.timedelta: Time delta instance.
 
     """
-    if isinstance(x, timedelta):
+    if isinstance(x, datetime.timedelta):
         return x
     if not isinstance(x, (units.Quantity, units.QuantityArray)):
         x = parse_quantity(x, default_units)
@@ -2506,7 +2511,7 @@ def is_date(x):
         bool: True if x is purely a date.
 
     """
-    if not isinstance(x, datetime):
+    if not isinstance(x, datetime.datetime):
         return False
     return all(getattr(x, k) == 0 for k in
                ['hour', 'minute', 'second', 'microsecond'])
@@ -2524,7 +2529,7 @@ def to_date(x):
     """
     kws = {k: getattr(x, k) for k in
            ['year', 'month', 'day', 'tzinfo']}
-    out = datetime(**kws)
+    out = datetime.datetime(**kws)
     assert is_date(out)
     return out
 
@@ -2778,7 +2783,7 @@ class SolarModel(object):
         else:
             raise ValueError(x)
         dates = [
-            datetime(
+            datetime.datetime(
                 year=date.year, month=month, day=day,
                 tzinfo=pytz.timezone('UTC'),
             )
@@ -3188,6 +3193,26 @@ class UnitSet(object):
                 out[f'{prefix}{k}{suffix}'] = str(v) if as_strings else v
         return out
 
+    def get_units(self, dimension):
+        r"""Get the unit string from a string describing the dimensions.
+
+        Args:
+            dimension (str): Dimension(s) of units to get (e.g. 'length',
+                'length/time').
+
+        Returns:
+            str: Units string.
+
+        """
+        if hasattr(self, dimension):
+            return getattr(self, dimension)
+        out = dimension
+        for k in self._dimensions + self._calculated_dimensions:
+            if k in out:
+                out = out.replace(k, getattr(self, k))
+        units.Units(out)  # Verify that the unit string is valid
+        return out
+
     def add_units(self, x, dimension):
         r"""Add units to a quantity with the specified dimensionality.
 
@@ -3199,7 +3224,7 @@ class UnitSet(object):
             units.QuantityArray: x converted to this unit system.
 
         """
-        x_units = getattr(self, dimension)
+        x_units = self.get_units(dimension)
         if not isinstance(x, units.QuantityArray):
             if isinstance(x, np.ndarray):
                 x = units.QuantityArray(x, x_units)
@@ -3249,7 +3274,7 @@ def quantity2timedelta(x):
         xk = int(x)
         x = x - units.Quantity(xk, k)
         kws[k] = xk
-    return timedelta(**kws)
+    return datetime.timedelta(**kws)
 
 
 def timedelta2quantity(x):
@@ -4360,6 +4385,9 @@ class DataProcessor:
         'additionalProperties': False,
     }
     _ignore_data = False
+    _id_aliases = {
+        'rdla1': 'rdla'
+    }
 
     def __init__(self, crop=None, year=None, metadata=None, units=None):
         if metadata is None:
@@ -4509,7 +4537,7 @@ class DataProcessor:
             out_id = []
             for fname in out:
                 x = cls.from_file(fname)
-                if any(iid in x.ids for iid in id):
+                if any(x.contains_id(iid) for iid in id):
                     out_id.append(fname)
             return out_id
         return out
@@ -4600,7 +4628,7 @@ class DataProcessor:
                 idx = names.index('id')
                 xids = (
                     x.ids if not ids
-                    else [iid for iid in ids if iid in x.ids]
+                    else [iid for iid in ids if x.contains_id(iid)]
                 )
                 for iid in xids:
                     xparam[idx] = iid
@@ -4629,9 +4657,26 @@ class DataProcessor:
         return self.metadata['year']
 
     @property
+    def planting_date(self):
+        r"""datetime.date: Planting date."""
+        return self.metadata.get("planting_date", None)
+
+    @property
     def ids(self):
         r"""list: Set of IDs for genotypes that have data."""
         return sorted(list(self.data))
+
+    def contains_id(self, idstr):
+        if isinstance(idstr, list):
+            for iid in idstr:
+                if self.contains_id(idstr=iid):
+                    return True
+            return False
+        if isinstance(idstr, str):
+            return (idstr in self.ids)
+        if isinstance(idstr, DependentIterationParam):
+            return (idstr.value in self.ids)
+        raise TypeError(type(idstr))
 
     def parameter_names(self, idstr=None):
         r"""Get the set of parameters present in the data for the
@@ -4653,7 +4698,8 @@ class DataProcessor:
             return list(out)
         return list(self.data[idstr].keys())
 
-    def process_csv(self, fname, genotype=None, **kwargs):
+    def process_csv(self, fname, genotype=None, genotypic_class=None,
+                    **kwargs):
         r"""Process data from a file.
 
         Args:
@@ -4662,6 +4708,9 @@ class DataProcessor:
             genotype (str, optional): Name of the genotype that the data
                 in fname pertain to or that should be processed. Required
                 if genotype is not specified in the data.
+            genotypic_class (str, optional): Name of the genotypic class
+                that data in fname pertain to or that should be processed.
+                Required if genotypic_class is not specified in the data.
             **kwargs: Additional keyword arguments are passed to
                 extract_parameter_data.
 
@@ -4670,23 +4719,45 @@ class DataProcessor:
             fname = os.path.join(cfg['directories']['input'], fname)
         print(f"Loading data from \"{fname}\"")
         df0 = pd.read_csv(fname)
+        if kwargs.get('store_units', False) is True:
+            kwargs['store_units'] = self.units
         if kwargs.get('debug', False):
             print(df0)
-        genotypic_classes = sorted(list(set(df0['Class'])))
+        if "Class" in df0:
+            genotype_class_key = "Class"
+            genotype_key = "Genotype"
+            data_format = "v0"
+        else:
+            genotype_class_key = "class"
+            genotype_key = "genotype"
+            data_format = "v1"
+            df0 = df0[np.logical_not(df0['exclude'])]
+        kwargs.setdefault("data_format", data_format)
         if genotype is None:
-            if "Genotype" not in df0:
+            if genotype_key not in df0:
                 raise RuntimeError(f'Genotype not provided and not '
                                    f'present in the file \"{fname}\"')
-            genotypes = sorted(list(set(df0['Genotype'])))
+            genotypes = sorted(list(set(df0[genotype_key])))
+        elif isinstance(genotype, list):
+            genotypes = genotype
         else:
             genotypes = [genotype]
+        if genotypic_class is None:
+            genotypic_classes = sorted(list(set(df0[genotype_class_key])))
+        elif isinstance(genotypic_class, list):
+            genotypic_classes = genotypic_class
+        else:
+            genotypic_classes = [genotypic_class]
         for genotype in genotypes:
-            if 'Genotype' in df0:
+            if genotype_key in df0:
                 df_genotype = self.select_data(df0, genotype=genotype)
             else:
                 df_genotype = df0
-            genotypic_classes = sorted(list(set(df_genotype['Class'])))
-            for genotypic_class in genotypic_classes:
+            igenotypic_classes = sorted(
+                list(set(df_genotype[genotype_class_key])))
+            for genotypic_class in igenotypic_classes:
+                if genotypic_class not in genotypic_classes:
+                    continue
                 df_class = self.select_data(
                     df_genotype, genotypic_class=genotypic_class)
                 if df_class.empty:
@@ -4700,7 +4771,11 @@ class DataProcessor:
 
     @classmethod
     def extract_parameter_data(cls, df, regex=None, component=None,
-                               parameter=None, noffset=-1, debug=False):
+                               parameter=None, colfilter=None,
+                               nfield=None, noffset=-1, idfield=None,
+                               debug=False, store_units=None,
+                               preprocess=None,
+                               transform=None, data_format="v0"):
         r"""Extract data for crop class parameters.
 
         Args:
@@ -4711,9 +4786,24 @@ class DataProcessor:
                 to.
             parameter (str, optional): Parameter that the data pertains
                 to.
+            colfilter (callable, optional): Function that takes a regex
+                match as input and returns a boolean. True if the column
+                should be skipped and False otherwise.
+            nfield (str, optional): Field in the table that contains the
+                phytomer number.
             noffset (int, optional): Offset that should be applied to the
                 parsed n value.
+            idfield (str, optional): Field in the table that contains the
+                unique plant IDs.
             debug (bool, optional): If True, turn on debugging.
+            store_units (dict, optional): Dictionary where units should
+                be stored for parameters based on field names.
+            data_format (str, optional): ID for the format the data is
+                in.
+            preprocess (callable, optional): Function that takes the
+                data frame as input and returns a processed version.
+            transform (callable, optional): Function that takes the
+                raw values as input and returns the transformed output.
 
         Returns:
             dict: Extracted parameters.
@@ -4722,35 +4812,90 @@ class DataProcessor:
         if regex is None:
             regex = r'^(?P<stage>[VR])(?P<n>\d+) (?P<parameter>[a-zA-Z]+)'
         out = {}
+        ntot = None
+        plant_ids = None
+        if preprocess:
+            df = preprocess(df)
+        if nfield is not None:
+            ntot = df[nfield] + noffset
+        if idfield is not None:
+            plant_ids = df[idfield].unique()
         for col in df.filter(regex=regex):
             match = re.search(regex, col)
             if not match:
                 raise ValueError(f"Failed to parse column name \"{col}\" "
                                  f"with regex \"{regex}\"")
+            if colfilter is not None and colfilter(match):
+                continue
             if parameter is not None:
                 iparameter = parameter
             else:
                 iparameter = match['parameter']
-            if component is not None:
+            if iparameter == "internode":
+                icomponent = "internode"
+                iparameter = "length"
+            elif component is not None:
                 icomponent = component
             elif 'component' in match.groupdict():
                 icomponent = match['component']
             else:
                 icomponent = ''
             param = f'{icomponent.title()}{iparameter.title()}'
-            n = str(int(match['n'].replace(' ', '')) + noffset)
             nvalue = df[col].to_numpy().flatten().astype(np.float64)
             if np.isnan(nvalue).sum() == len(nvalue):
                 continue
-            # TODO: Add units?
-            out.setdefault(param, {})
-            if n in out[param]:
-                raise ValueError(f"Duplicate n={n}?")
-            assert n not in out[param]
-            out[param][n] = nvalue
+            if transform is not None:
+                nvalue = transform(nvalue)
+            if nfield is None:
+                out.setdefault(param, {})
+                n = str(int(match['n'].replace(' ', '')) + noffset)
+                if n in out[param]:
+                    raise ValueError(f"Duplicate n={n}?")
+                assert n not in out[param]
+                out[param][n] = nvalue
+            else:
+                n = ntot
+                assert param not in out
+                out[param] = {}
+                count_max = 0
+                for i in n:
+                    nvalue = df[n == i][col].to_numpy().flatten().astype(
+                        np.float64)
+                    if transform is not None:
+                        nvalue = transform(nvalue)
+                    if np.isnan(nvalue).sum() == len(nvalue):
+                        continue
+                    count_max = max(count_max, len(nvalue))
+                    if ((plant_ids is not None
+                         and len(nvalue) < len(plant_ids))):
+                        dfn = df[n == i]
+                        old = nvalue
+                        nvalue = np.full((len(plant_ids), ), np.nan)
+                        for idx_old, plant in enumerate(dfn["plant"]):
+                            idx = np.where(plant_ids == plant)
+                            nvalue[idx] = old[idx_old]
+                    out[param][str(int(i))] = nvalue
+                if plant_ids is not None:
+                    assert count_max == len(plant_ids)
+                missing = [
+                    k for k, v in out[param].items()
+                    if len(v) < count_max
+                ]
+                if missing:
+                    raise ValueError(
+                        f"There are missing values for parameter {param} "
+                        f"at n = {missing}, but IDs could not be used to "
+                        f"fill them in as idfield was not provided"
+                    )
+            if store_units is not None and 'units' in match.groupdict():
+                store_units.setdefault(param, match['units'])
+                assert match['units'] == store_units[param]
         if debug:
+            import pdb
             pprint.pprint(out)
             pdb.set_trace()
+        if not out:
+            raise ValueError("No parameters were extracted")
         return out
 
     @classmethod
@@ -4771,10 +4916,16 @@ class DataProcessor:
             pandas.DataFrame: Selected data.
 
         """
+        if "Class" in df:
+            genotype_class_key = "Class"
+            genotype_key = "Genotype"
+        else:
+            genotype_class_key = "class"
+            genotype_key = "genotype"
         if genotype is not None:
-            df = df.loc[df['Genotype'] == genotype]
+            df = df.loc[df[genotype_key] == genotype]
         if genotypic_class is not None:
-            df = df.loc[df['Class'] == genotypic_class]
+            df = df.loc[df[genotype_class_key] == genotypic_class]
         if parameter is not None:
             df = df.filter(regex=f' {parameter.title()}$')
         if n is not None:
@@ -4786,7 +4937,7 @@ class DataProcessor:
         return df
 
     def parametrize(self, idstr, args=None, generator=None,
-                    default_profile='normal'):
+                    default_profile='normal', min_samples=1):
         r"""Create crop parameters from the raw data collected for those
         parameters.
 
@@ -4816,12 +4967,14 @@ class DataProcessor:
             try:
                 kclass = generator.get_class(k)
             except KeyError:
-                warnings.warn(f'No class for parameter \"{k}\"')
+                # warnings.warn(f'No class for parameter \"{k}\"')
                 continue
             is_upper = [x.isupper() for x in k]
             component = k[:(is_upper[1:].index(True) + 1)]
-            kunits = (self.units[kclass._unit_dimension]
-                      if kclass._unit_dimension else None)
+            kunits = self.units.get(k, None)
+            if kunits is None:
+                kunits = (self.units[kclass._unit_dimension]
+                          if kclass._unit_dimension else None)
             profile = getattr(args, f'{k}Dist', None)
             if profile is None:
                 profile = default_profile
@@ -4829,10 +4982,18 @@ class DataProcessor:
                 out[k] = 1.0
                 out[f'{k}Dist'] = profile
             nvals = np.array([int(n) for n in v.keys()])
+            data = np.vstack(list(v.values())).T
+            idxsort = np.argsort(nvals)
+            nvals = nvals[idxsort]
+            data = data[:, idxsort]
+            if min_samples is not None:
+                samples = np.logical_not(np.isnan(data)).sum(axis=0)
+                idx_valid = (samples >= min_samples)
+                nvals = nvals[idx_valid]
+                data = data[:, idx_valid]
             nmax = int(max(nvals))
             component_nmax[component] = max(
                 nmax, component_nmax.get(component, 0))
-            data = np.vstack(list(v.values())).T
             # if kunits:
             #     data = units.QuantityArray(data, kunits)
             param_values = DistributionPlantParameter.parametrize_dist(
@@ -4841,7 +5002,9 @@ class DataProcessor:
             if profile == 'normal':
                 param_values['RelStdDev'] = param_values.pop(
                     'StdDev') / param_values['Mean']
+            out[f'{k}ExcludeFromStdDevResample'] = ['X', 'Age']
             for kdist, v in param_values.items():
+                mask = np.logical_not(np.isnan(v))
                 if kunits is not None and kdist != 'RelStdDev':
                     v = units.QuantityArray(v, kunits)
                 if profile != 'normal':
@@ -4852,15 +5015,18 @@ class DataProcessor:
                     kdst = f'{k}{kdist}'
                 out[f'{kdst}'] = 1.0
                 out[f'{kdst}NFunc'] = 'interp'
-                out[f'{kdst}NFuncXVals'] = nvals  # / nmax
-                out[f'{kdst}NFuncYVals'] = v
+                out[f'{kdst}NFuncXVals'] = nvals[mask]  # / nmax
+                out[f'{kdst}NFuncYVals'] = v[mask]
                 scale_by_nmax.setdefault(component, [])
                 scale_by_nmax[component].append(f'{kdst}NFuncXVals')
         for k, v in scale_by_nmax.items():
             for x in v:
                 out[x] = out[x] / component_nmax[k]
+        nmax = 0
         for k, v in component_nmax.items():
             out[f'{k}NMax'] = v
+            nmax = max(nmax, v)
+        out['NMax'] = int(nmax)
         return out
 
     def read(self, fname=None):
@@ -4878,19 +5044,31 @@ class DataProcessor:
         if not (os.path.isfile(fname) or os.path.isabs(fname)):
             fname = os.path.join(cfg['directories']['input'], fname)
         with open(fname, 'r') as fd:
-            param = rapidjson.load(fd)
-        rapidjson.validate(param, self._schema)
+            param = rapidjson.load(
+                fd, datetime_mode=rapidjson.DM_ISO8601)
+        rapidjson.validate(param, self._schema,
+                           datetime_mode=rapidjson.DM_ISO8601)
         for k, v in param.items():
             dst = getattr(self, k)
             dst.clear()
             dst.update(**v)
+        for kold, knew in self._id_aliases.items():
+            for k in list(self.data.keys()):
+                if kold in k:
+                    self.data[k.replace(kold, knew)] = self.data.pop(k)
 
-    def write(self, fname=None):
+    def write(self, fname=None, overwrite=False):
         r"""Write the processed data to a file as a JSON.
 
         Args:
             fname (str, optional): Name of the file to output. If not
                 provided, one will be generated using output_name.
+            overwrite (bool, optional): If True, overwrite the existing
+                file.
+
+        Raises:
+            RuntimeError: If the data is empty.
+            RuntimeError: If fname exists and overwrite is False.
 
         """
         assert not self._ignore_data
@@ -4901,11 +5079,85 @@ class DataProcessor:
             fname = self.output_name(self.crop, self.year)
         if not os.path.isabs(fname):
             fname = os.path.join(cfg['directories']['input'], fname)
-        rapidjson.validate(self.param, self._schema)
+        if os.path.isfile(fname) and not overwrite:
+            raise RuntimeError(f"Destination \"{fname}\" exists and "
+                               f"overwrite is False")
+        rapidjson.validate(self.param, self._schema,
+                           datetime_mode=rapidjson.DM_ISO8601)
         with open(fname, 'w') as fd:
             rapidjson.dump(self.param, fd,
-                           write_mode=rapidjson.WM_PRETTY)
+                           write_mode=rapidjson.WM_PRETTY,
+                           datetime_mode=rapidjson.DM_ISO8601)
         print(f"Saved data to \"{fname}\"")
+
+    @classmethod
+    def planting_spec_from_args(cls, args, iterating_parameters=None):
+        method = getattr(args, 'planting_spec_from_data', False)
+        if method is False:
+            return {}
+        if isinstance(method, dict):
+            return method
+        if iterating_parameters is None:
+            iterating_parameters = {}
+
+        def check_all(xlist, multiple=False):
+            if isinstance(xlist, list):
+                if multiple and len(xlist) > 1:
+                    return True
+                return any(check_all(x) for x in xlist)
+            elif isinstance(xlist, str):
+                return xlist.startswith('all')
+            return False
+
+        data = iterating_parameters.get(
+            'data', getattr(args, 'data', None))
+        data_year = iterating_parameters.get(
+            'data_year', getattr(args, 'data_year', None))
+        if data is None and data_year is not None:
+            if ((method not in ['first', 'last']
+                 and check_all(data_year, multiple=True))):
+                print("Iterating over data_year", data_year)
+                return {}
+            if check_all(data_year):
+                data_year = None
+            idstr = iterating_parameters.get(
+                'id', getattr(args, 'id', None))
+            if check_all(idstr):
+                idstr = None
+            data = cls.available_files(crop=args.crop, id=idstr,
+                                       year=data_year)
+        if isinstance(data, list):
+            if len(data) == 0:
+                data = None
+            elif args.planting_spec_from_data == 'first' or len(data) == 1:
+                data = data[0]
+            elif args.planting_spec_from_data == 'last':
+                data = data[-1]
+            else:
+                data = None
+        if data is None:
+            return {}
+        if not os.path.isfile(data):
+            return {}
+        fdata = cls.from_file(data)
+        out = {
+            'row_spacing': fdata.metadata['row_spacing'],
+            'planting_date': parse_datetime(fdata.planting_date),
+            'year': fdata.planting_date.year,
+        }
+        if "planting_density" in fdata.metadata:
+            out.update(
+                plant_spacing=None,
+                planting_density=fdata.metadata[
+                    'planting_density'],
+            )
+        else:
+            out.update(
+                plant_spacing=fdata.metadata['plant_spacing'],
+                planting_density=None,
+            )
+        args.planting_spec_from_data = out
+        return cls.planting_spec_from_args(args)
 
     def plot_var(self, ax, idstr, var, nlimits=None):
         r"""Add data for a single variable to an axes.
@@ -4930,22 +5182,32 @@ class DataProcessor:
             nlimits[0] = min(nlimits[0], min(x))
             nlimits[1] = max(nlimits[1], max(x))
 
-    def plot(self, fname=None, other=None, parameters=None):
+    def plot(self, fname=None, other=None, parameters=None,
+             overwrite=False):
         r"""Plot the dependence of parameters on phytomer number.
 
         Args:
             fname (str, optional): File where the plot should be saved.
-            other (DataProcessor, optional): Other set of parameters to
-                include.
+            other (DataProcessor, list, optional): Other set(s) of
+                parameters to include.
             parameters (list, optional): Set of parameters to plot.
+            overwrite (bool, optional): If True, overwrite the existing
+                file.
+
+        Raises:
+            RuntimeError: If fname exists and overwrite is False.
 
         """
         import matplotlib.pyplot as plt
+        if other is None:
+            other = []
+        if not isinstance(other, list):
+            other = [other]
         if parameters is None:
             parameters = sorted(self.parameter_names())
-            if other is not None:
+            for iother in other:
                 parameters = sorted(list(
-                    set(parameters) | set(other.parameter_names())))
+                    set(parameters) | set(iother.parameter_names())))
         ncol = 1 if len(parameters) == 1 else 2
         nrow = int(np.ceil(len(parameters) / ncol))
         fig, axs = plt.subplots(nrow, ncol, figsize=(18, 3 * nrow),
@@ -4956,9 +5218,9 @@ class DataProcessor:
             ax.set_ylabel(v)  # TODO: Add units
             for idstr in self.ids:
                 self.plot_var(ax, idstr, v, nlimits=nlimits)
-            if other:
-                for idstr in other.ids:
-                    other.plot_var(ax, idstr, v, nlimits=nlimits)
+            for iother in other:
+                for idstr in iother.ids:
+                    iother.plot_var(ax, idstr, v, nlimits=nlimits)
         nlimits[0] -= 1
         nlimits[1] += 1
         for ax in axs.flat:
@@ -4967,6 +5229,10 @@ class DataProcessor:
         if fname:
             if not (os.path.isfile(fname) or os.path.isabs(fname)):
                 fname = os.path.join(cfg['directories']['input'], fname)
+            if os.path.isfile(fname) and not overwrite:
+                plt.show()
+                raise RuntimeError(f"Destination \"{fname}\" exists and "
+                                   f"overwrite is False")
             print(f'Saving plot to \"{fname}\"')
             fig.savefig(fname)
         else:

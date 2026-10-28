@@ -122,11 +122,13 @@ class SuffixGenerator(object):
             return False
         return True
 
-    def _value2str(self, x):
+    @classmethod
+    def _value2str(cls, x, sep=NoDefault):
         r"""Convert a value to a string for use in a suffix.
 
         Args:
             x (object): Value to convert.
+            sep (str, optional): Separator for lists.
 
         Returns:
             str: String representation of the value.
@@ -135,9 +137,9 @@ class SuffixGenerator(object):
         if isinstance(x, str):
             return x
         if ((isinstance(x, (list, np.ndarray, units.QuantityArray))
-             and self.sep is not NoDefault
+             and sep is not NoDefault
              and not (isinstance(x, units.Quantity)))):
-            return self.sep.join([self._value2str(xx) for xx in x])
+            return sep.join([cls._value2str(xx, sep=sep) for xx in x])
         # Allow precision?
         # TODO: Handle arithmetic operators
         if isinstance(x, (float, units.Quantity)):
@@ -306,7 +308,7 @@ class SuffixGenerator(object):
             suffix_value = self.default
         if self.conv is not NoDefault:
             suffix_value = self.conv(suffix_value)
-        suffix_value = self._value2str(suffix_value)
+        suffix_value = self._value2str(suffix_value, sep=self.sep)
         if ((any(x in suffix_value for x in ',:[](){};\"\'<>/+ ')
              or ((not wildcards) and '*' in suffix_value))):
             raise SuffixGenerationError(
@@ -587,21 +589,24 @@ class ArgumentDescriptionABC(abc.ABC):
         out.modify(**kwargs)
         return out
 
-    def any_arguments_set(self, args):
+    def any_arguments_set(self, args, ignore=None):
         r"""Check if any arguments are set.
 
         Args:
             args (argparse.Namespace): Parsed arguments.
+            ignore (list, optional): Names of arguments to ignore.
 
         Returns:
             bool: True if arguments are set.
 
         """
-        if ((self.dest and (not self.ignored)
+        if ignore is None:
+            ignore = []
+        if ((self.dest and (not self.ignored) and self.dest not in ignore
              and getattr(args, self.dest, None) is not None)):
             return True
         for v in self.members:
-            if v.any_arguments_set(args):
+            if v.any_arguments_set(args, ignore=ignore):
                 return True
         return False
 
@@ -1233,6 +1238,27 @@ class ArgumentDescriptionABC(abc.ABC):
             v.add_class(cls, overwrite=overwrite)
 
 
+class DefaultArgumentList(list):
+
+    def __init__(self, default):
+        self._default = default
+        self._values_added = False
+        super().__init__()
+        super().append(default)
+
+    def append(self, *args, **kwargs):
+        if not self._values_added:
+            self.clear()
+            self._values_added
+        super().append(*args, **kwargs)
+
+    def extend(self, *args, **kwargs):
+        if not self._values_added:
+            self.clear()
+            self._values_added
+        super().extend(*args, **kwargs)
+
+
 class ArgumentDescription(ArgumentDescriptionABC):
     r"""Base class for describing a CLI argument.
 
@@ -1457,7 +1483,7 @@ class ArgumentDescription(ArgumentDescriptionABC):
                     nargs='+',
                 )
             if 'default' in kws:
-                kws['default'] = []
+                kws['default'] = DefaultArgumentList(kws['default'])
         kws.setdefault('dest', self.dest)
         if self.prefix or self.suffix or self.description:
             prefix_dst = self.prefix
@@ -1530,11 +1556,9 @@ class ArgumentDescription(ArgumentDescriptionABC):
         if action in ['append', 'extend'] and not isinstance(x, list):
             if x is not None:
                 x = [x]
-        elif action == 'extend_if_multiple' and isinstance(x, list):
-            if 'default' in self.properties and len(x) == 0:
-                x = self.properties['default']
-            elif len(x) == 1:
-                x = x[0]
+        elif (action == 'extend_if_multiple' and isinstance(x, list)
+              and len(x) == 1):
+            x = x[0]
         if args is not None:
             if self.units_arg and getattr(args, self.units_arg, None):
                 x = utils.parse_quantity(x, getattr(args, self.units_arg))
@@ -2398,6 +2422,27 @@ class CompositeArgumentDescription(ArgumentDescriptionSet):
     def _arguments_universal(self):
         r"""ArgumentDescriptionSet: Unprefixed arguments."""
         return self.cls._arguments_universal
+
+    def any_arguments_set(self, args, ignore=None,
+                          ignore_universal=False):
+        r"""Check if any arguments are set.
+
+        Args:
+            args (argparse.Namespace): Parsed arguments.
+            ignore (list, optional): Names of arguments to ignore.
+            ignore_universal (bool, optional): If True, don't check
+                universal arguments that might be shared with another
+                prefixed argument.
+
+        Returns:
+            bool: True if arguments are set.
+
+        """
+        if ignore is None:
+            ignore = []
+        if ignore_universal:
+            ignore = ignore + self.argument_names(include="universal")
+        return super().any_arguments_set(args, ignore=ignore)
 
 
 class RegisteredArgumentClassBase(RegisteredClassBase):

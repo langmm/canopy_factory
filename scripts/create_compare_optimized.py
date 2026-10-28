@@ -14,7 +14,7 @@ output = {
         'id': f'{id_base}_WT',
         'data_year': data_year,
     },
-    f'{id_base} rdla {planting_density / 1000:3.1f} plants/ha': {
+    f'{id_base} rdla {planting_density / 1000:3.1f}k plants/ha': {
         'planting_density': planting_density,
         'id': f'{id_base}_rdla',
         'data_year': data_year,

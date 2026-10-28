@@ -656,7 +656,7 @@ class RayTracerBase(RegisteredClassBase):
         """
         raise NotImplementedError
 
-    def render(self, values):
+    def render(self, values, **kwargs):
         r"""Image the scene.
 
         Args:

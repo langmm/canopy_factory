@@ -50,7 +50,7 @@ Apex(time,age,n,b):
         ageinc = min(generator.AgeInc(),
                      OUTPUT_TIME - (time + age))
         produce Apex(time,age+ageinc,n,b)
-    plastochron = generator.ApexPlastocron()
+    plastochron = generator.ApexPlastocron(time,age,n,b)
     time = time + age
     if age >= plastochron:
         age = age - plastochron
@@ -106,7 +106,23 @@ homomorphism:
 maximum depth: 3
 
 Apex(time,age,n,b):
-    produce &(90)@o^(90)
+    component = generator.parameters["Apex"]
+    with component.temporary_index(time,age,n,b):
+        if not component.CheckProduceComponent(time,age,n,b):
+            produce [/(0)]
+        if generator.verbose_lpy:
+            print(f"Homomorphism Apex[{age},{n}]")
+        if n > 0:
+            n -= 1
+            plastochron = generator.ApexPlastocron(time,age,n,b)
+            age += plastochron
+            time -= plastochron
+        width = generator.InternodeWidth(time,age,n,b,x=1)
+        if width > 0:
+            nproduce SetColor(generator.InternodeColor(time,age,n,b))
+            nproduce _(width)
+            produce &(90)@o^(90)
+        produce *
 
 Internode(time,age,n,b):
     component = generator.parameters["Internode"]

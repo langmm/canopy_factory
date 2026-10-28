@@ -1145,6 +1145,14 @@ class CompositeArgument(arguments.RegisteredArgumentClassDict):
 
         return FactoryCompositeClass
 
+    @classmethod
+    def get_defaults_dict(cls):
+        r"""Get dictionary of default arguments for this set."""
+        out = cls._defaults.copy()
+        for k in cls.argument_names(include='name'):
+            out.setdefault(k, None)
+        return out
+
     def reset(self, args, args_overwrite=None):
         r"""Reinitialize the arguments used by this instance.
 
@@ -1249,6 +1257,10 @@ class CompositeArgument(arguments.RegisteredArgumentClassDict):
         if not isinstance(inst, cls):
             if isinstance(inst, CompositeArgument):
                 assert cls.is_factory_analogue(inst)
+                # TODO: Currently a task that ignores parameters can
+                #   erase those parameters during the update if only
+                #   the composite parameter is passed which includes
+                #   None placeholders for the ignored parameters
                 if dont_update and not overwrite:
                     args = copy.deepcopy(args)
                 inst._arguments.reset_args(args)
@@ -1288,7 +1300,12 @@ class CompositeArgument(arguments.RegisteredArgumentClassDict):
         """
         if name is None:
             name = self.name
-        setattr(args, self.name, self)
+        if name == self.name:
+            setattr(args, name, self)
+        else:
+            inst = getattr(args, name)
+            inst.args.clear()
+            inst.args.update(**self.args)
 
     @classmethod
     def get_prefix(cls, name):
@@ -1448,9 +1465,32 @@ class CompositeArgument(arguments.RegisteredArgumentClassDict):
             prefix = self.get_prefix(name)
             suffix = self.get_suffix(name)
         return {
-            (prefix + k + suffix): v
+            (k if k in self._arguments_universal
+             else (prefix + k + suffix)): v
             for k, v in self.args.items()
         }
+
+    def raw_name(self, k, name=None):
+        r"""Get the raw parameter name with prefix/suffix.
+
+        Args:
+            k (str): Parameter name to transform.
+            name (str, optional): Composite argument name used to
+                determine prefix/suffix.
+
+        Returns:
+            str: Raw parameter name.
+
+        """
+        if k in self._arguments_universal:
+            return k
+        if name is None:
+            prefix = self.prefix
+            suffix = self.suffix
+        else:
+            prefix = self.get_prefix(name)
+            suffix = self.get_suffix(name)
+        return prefix + k + suffix
 
     @property
     def value(self):
@@ -1916,10 +1956,13 @@ class OutputArgument(CompositeArgument):
             AssertionError: If the age string is not present.
 
         """
-        if args.age.string not in self.path:
+        path = self.path
+        if path is None:
+            path = self.generate(args)
+        if args.age.string not in path:
             raise AssertionError(f'\"{self.output_name}\" filename does '
                                  f'not contain age string '
-                                 f'\"{args.age.string}\": {self.path}')
+                                 f'\"{args.age.string}\": {path}')
 
     @property
     def overwrite(self):
@@ -2408,6 +2451,20 @@ class ColorMapArgument(CompositeArgument):
         r"""bool: True if the limits are defined."""
         return self.setdefaults(['color_vmin', 'color_vmax'])
 
+    @cached_property
+    def string(self):
+        r"""str: String representation of the colormap."""
+        out = f"{self.colormap}_{self.scaling}"
+        out_extra = ""
+        if self.vmin:
+            out_extra += arguments.SuffixGenerator._value2str(self.vmin)
+        if self.vmax:
+            out_extra += "to" + arguments.SuffixGenerator._value2str(
+                self.vmax)
+        if out_extra:
+            out += f"_{out_extra}"
+        return out
+
 
 class AxisArgument(CompositeArgument):
     r"""Container for parsing an axis argument."""
@@ -2825,13 +2882,13 @@ class TimeArgument(AgeArgument):
         """
         super(TimeArgument, self).reset(args, **kwargs)
         self.location = None
-        if ((getattr(args, 'data_year', None) is not None
-             and self.args['year'] is None)):
-            if ((isinstance(args.data_year, list)
-                 and len(args.data_year) == 1)):
-                self.args['year'] = int(args.data_year[0])
-            elif isinstance(args.data_year, str):
-                self.args['year'] = int(args.data_year)
+        # print("BEFORE", self.prefix)
+        # pprint.pprint(self.args)
+        if getattr(args, 'planting_spec_from_data', None):
+            spec = utils.DataProcessor.planting_spec_from_args(args)
+            for k, v in spec.items():
+                if k in self.args:
+                    self.args[k] = v
         if getattr(args, 'location', None):
             assert isinstance(args.location, LocationArgument)
             self.location = args.location
@@ -2882,6 +2939,34 @@ class TimeArgument(AgeArgument):
         if ((self.crop_age_string == 'planting'
              and self.args['planting_date'] is None)):
             self.args['planting_date'] = self.date
+        has_date = (
+            self.args['date'] is not None
+            or self.args['time'] is not None
+            or (self.args['planting_date'] is not None
+                and self.args['age'] is not None)
+        )
+        if self.args['timezone'] is not None:
+            for k in ['date', 'planting_date', 'time']:
+                if self.args[k] is None:
+                    continue
+                if self.args[k].tzinfo is not None:
+                    continue
+                self.args[k] = self.args[k].replace(
+                    tzinfo=self.args['timezone'])
+        # TODO: Disable this and make sure it is handled by
+        #    planting_spec_from_data
+        if ((getattr(args, 'data_year', None) is not None
+             and self.args['year'] is None
+             and not has_date)):
+            if ((isinstance(args.data_year, list)
+                 and len(args.data_year) == 1)):
+                self.args['year'] = int(args.data_year[0])
+            elif (isinstance(args.data_year, str)
+                  and not args.data_year.startswith('all')):
+                self.args['year'] = int(args.data_year)
+        # print("AFTER", self.prefix)
+        # pprint.pprint(self.args)
+        # import pdb; pdb.set_trace()
 
     def setarg(self, name, value):
         r"""Set an argument value.
@@ -3146,12 +3231,16 @@ class TimeArgument(AgeArgument):
                     self.args['date'])
             out = self.args['date']
             assert utils.is_date(out)
+            if out.tzinfo is None and self.setdefaults(['timezone']):
+                out = out.replace(tzinfo=self.args['timezone'])
             self.check_unused(['year', 'doy'], out)
             return out
         elif ((self.args['planting_date'] is not None
                and self.args['age'] is not None)):
             out = self.planting_date + utils.quantity2timedelta(self.age)
             out = utils.to_date(out)
+            if out.tzinfo is None and self.setdefaults(['timezone']):
+                out = out.replace(tzinfo=self.args['timezone'])
             self.check_unused(['year', 'doy'], out)
             return out
         elif self.base and not self.any_set(['year', 'doy']):
@@ -3910,6 +3999,9 @@ class TaskBase(SubparserBase):
                     setattr(self.args, k, v[0])
                 processed.append(k)
         if processed:
+            utils.DataProcessor.planting_spec_from_args(
+                self.args,
+                iterating_parameters=self._iterating_parameters)
             self.finalize()
 
     def get_ages(self):
@@ -4110,6 +4202,8 @@ class TaskBase(SubparserBase):
         if args_external is None:
             args_external = []
         args_overwrite.setdefault(cls._registry_key, cls._name)
+        if 'data_year' in args_overwrite:
+            args_overwrite.setdefault('data', None)
         args_changing = list(args_overwrite.keys())
         if args_changing:
             for v in cls._arguments.values():
@@ -4142,12 +4236,16 @@ class TaskBase(SubparserBase):
                 out[k] = None
             v = out[k]
             if isinstance(v, CompositeArgument):
-                for kk, vv in v.raw_args(k).items():
-                    if kk in args_overwrite:
-                        if kk not in out:
-                            out[kk] = args_overwrite[kk]
+                for kk, vv in v.args.items():
+                    kkbook = v.raw_name(kk)
+                    if kkbook in args_overwrite:
+                        if kkbook not in out:
+                            out[kkbook] = args_overwrite[kkbook]
                         continue
-                    out[kk] = vv
+                    if v.ignored(kk) or (kk in v._defaults_set
+                                         and kkbook != k):
+                        continue
+                    out[kkbook] = vv
                 continue
             elif isinstance(v, SubparserBase) and for_serialization:
                 out[k] = v._name
@@ -4444,7 +4542,7 @@ class TaskBase(SubparserBase):
             )
         elif ext == '.png':
             return utils.read_png(fname, verbose=args.verbose)
-        elif ext in ['.lpy']:
+        elif ext in ['.lpy', '.txt']:
             with open(fname, 'r') as fd:
                 return fd.read()
         raise NotImplementedError(f'{name}: {fname}')
@@ -4520,7 +4618,8 @@ class TaskBase(SubparserBase):
                 return
             utils.write_png(output, fname, verbose=args.verbose)
             return
-        elif ext in ['.lpy']:
+        elif ext in ['.lpy', '.txt']:
+            assert isinstance(output, str)
             with open(fname, 'w') as fd:
                 fd.write(output)
             return
@@ -5243,6 +5342,7 @@ class TaskBase(SubparserBase):
             if task.output_exists(name=name):
                 fname = task.output_file(name)
                 if return_fname:
+                    assert os.path.isfile(fname)
                     return fname
                 if fname in task._cached_outputs:
                     self.log(f'Using cached \"{name}\" output: {fname}',
@@ -5359,6 +5459,21 @@ class TaskBase(SubparserBase):
     def all_data_years(self):
         r"""list: All data years for current crop."""
         return self.all_data_years_class(self.args)
+
+    @classmethod
+    def is_value_iterating(cls, value, method=None):
+        value_method = None
+        if isinstance(value, str):
+            if value.startswith('all'):
+                value_method = 'all'
+        elif isinstance(value, list):
+            if len(value) > 1:
+                value_method = 'explicit'
+            elif len(value) == 1 and cls.is_value_iterating(value[0]):
+                value_method = 'all'
+        if method is None:
+            return (value_method is not None)
+        return (value_method == method)
 
     @classmethod
     def get_iteration_values_class(cls, args, k, ignore_explicit=False,
@@ -5980,7 +6095,8 @@ class TaskBase(SubparserBase):
             iterations = []
         if over:
             keys = list(over.keys())
-            cls.log_class(f"STARTING LOOP OVER: {keys}")
+            cls.log_class(f"STARTING LOOP OVER: {keys}\n"
+                          f"{pprint.pformat(over)}")
             over_iterations = cls._over2iterations(over)
             iterations = itertools.chain(over_iterations, iterations)
         for xparam in iterations:
@@ -6461,8 +6577,10 @@ class ExploreParametersTaskBase(IterationTaskBase):
                       or args.step_count is None))):
             setattr(args, range_var,
                     args.step_interval * args.step_count)
-        start_set = cls._arguments[start_var].any_arguments_set(args)
-        stop_set = cls._arguments[stop_var].any_arguments_set(args)
+        start_set = cls._arguments[start_var].any_arguments_set(
+            args, ignore_universal=True)
+        stop_set = cls._arguments[stop_var].any_arguments_set(
+            args, ignore_universal=True)
         if not (start_set or stop_set):
             start_set = True  # Force default for start
         if getattr(args, range_var) is not None:
@@ -6551,16 +6669,14 @@ class ExploreParametersTaskBase(IterationTaskBase):
         duration = utils.timedelta2quantity(duration)
         if not (args.step_count or args.step_interval):
             args.step_count = 10
-            # ndays = int(duration.to('days'))
-            # if ndays > 2:
-            #     args.step_interval = units.Quantity(1.0, 'days')
-            # else:
-            #     args.step_interval = units.Quantity(1.0, 'hours')
         if not args.step_count:
             args.step_count = int(duration / args.step_interval)
         if not args.step_interval:
             args.step_interval = duration / args.step_count
-        start_time.update_args(args, name='time')
+        ndays = int(duration.to('days'))
+        if ndays > 2:
+            args.step_interval = units.Quantity(
+                int(args.step_interval), 'days')
         if start_time.date == stop_time.date:
             for k in ['crop_age_string', 'solar_date_string']:
                 vstart = getattr(start_time, k)
@@ -6574,8 +6690,9 @@ class ExploreParametersTaskBase(IterationTaskBase):
                     assert vstart is None
                     start_time.setarg(k, vstop)
             stop_time.ignore_date = True
-            # TODO: Update this?
+            # TODO: Update this to allow aging during a single day?
             args.dont_age = True
+        stop_time.update_args(args, name='time')
         if args.dont_age:
             start_time.ignore_age = True
 
@@ -6943,6 +7060,14 @@ def main(**kwargs):
 
     """
     args = parse(**kwargs)
+    if getattr(args, 'crop', None) == 'all':
+        args0 = args
+        for k in get_class_registry().keys("crop"):
+            args = copy.deepcopy(args0)
+            args.crop = k
+            inst = args.SUBPARSER_CLASS(args)
+            inst.run(output_name='instance')
+        return
     inst = args.SUBPARSER_CLASS(args)
     return inst.run(output_name='instance')
 

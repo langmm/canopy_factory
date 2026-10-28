@@ -304,10 +304,12 @@ class HothouseRayTracer(RayTracerBase):
             np.ndarray: Result for each ray.
 
         """
+        out_shape = tuple(list(hits['geomID'].shape)
+                          + list(values.shape[1:]))
         if method in ['multiply']:
-            out = np.ones(hits['geomID'].shape, "f8")
+            out = np.ones(out_shape, "f8")
         else:
-            out = np.zeros(hits['geomID'].shape, "f8")
+            out = np.zeros(out_shape, "f8")
         if isinstance(values, units.QuantityArray):
             out = units.QuantityArray(out, values.units)
             value_miss = parse_quantity(value_miss, values.units)
@@ -324,9 +326,9 @@ class HothouseRayTracer(RayTracerBase):
             idx_hits = np.logical_and(hits["geomID"] == geomID, any_hits)
             idx_scene = hits["primID"][idx_hits]
             if method == 'accumulate':
-                out[idx_hits] += v[idx_scene]
+                out[idx_hits, ...] += v[idx_scene, ...]
             elif method == 'multiply':
-                out[idx_hits] *= v[idx_scene]
+                out[idx_hits, ...] *= v[idx_scene, ...]
             else:
                 raise NotImplementedError(method)
 
@@ -341,12 +343,12 @@ class HothouseRayTracer(RayTracerBase):
                     self.mesh_dict['face'].shape[0],
                     shift=shift,
                 )
-                v = values[idx_src]
+                v = values[idx_src, ...]
                 assign_geomID(geomID, v)
                 for periodic_geomID in self._plantid2geomID[plantid][
                         'periodic'].get(geomID, []):
                     assign_geomID(periodic_geomID, v)
-        out[hits["primID"] == self.RTC_INVALID_GEOMETRY_ID] = value_miss
+        out[hits["primID"] == self.RTC_INVALID_GEOMETRY_ID, ...] = value_miss
         return out
 
     def raytrace(self, query):
@@ -362,18 +364,19 @@ class HothouseRayTracer(RayTracerBase):
         """
         if query in self.mesh.face_properties:
             out = self.mesh.get_face_property(query)
-            if self.args.canopy == 'virtual':
+            if self.args.canopy == 'virtual' and len(out) > 0:
                 out = [out]
                 if query == 'plantids':
                     maxid = out[0].max() + 1
                     for ivert in range(1, self.nvirtual + 1):
                         out.append(out[0] + ivert * maxid)
-                elif query in ['componentids', 'areas', 'height']:
+                elif query in ['componentids', 'areas', 'height',
+                               'face_color']:
                     for ivert in range(1, self.nvirtual + 1):
                         out.append(out[0])
                 else:
                     raise NotImplementedError(query)
-                out = np.hstack(out)
+                out = np.concatenate(out, axis=0)
             return out
         nfaces = self.mesh_dict['face'].shape[0]
         if self.args.canopy == 'virtual':
@@ -441,6 +444,20 @@ class HothouseRayTracer(RayTracerBase):
             out += self._plantid2geomID[plantid]['virtual']
         return out
 
+    def compute_hits(self, blaster, **kwargs):
+        r"""Compute the hits of scene elements for blaster rays."""
+        prev = False
+        try:
+            if hasattr(self.scene, 'buffer_as_primary'):
+                prev = self.scene.buffer_as_primary
+                self.scene.buffer_as_primary = True
+            # TODO: Pass multibounce to allow reflection etc.
+            hits = blaster.compute_count(self.scene, **kwargs)
+        finally:
+            if hasattr(self.scene, 'buffer_as_primary'):
+                self.scene.buffer_as_primary = prev
+        return hits
+
     def coverage(self):
         r"""Compute the scene coverage.
 
@@ -448,19 +465,16 @@ class HothouseRayTracer(RayTracerBase):
             float: Percent of rays that hit the plants.
 
         """
-        prev = False
-        try:
-            if hasattr(self.scene, 'buffer_as_primary'):
-                prev = self.scene.buffer_as_primary
-                self.scene.buffer_as_primary = True
-            hits = self.coverage_blaster.compute_count(self.scene)
-        finally:
-            if hasattr(self.scene, 'buffer_as_primary'):
-                self.scene.buffer_as_primary = prev
+        hits = self.compute_hits(self.coverage_blaster)
         return (
             sum(hits["primID"] != self.RTC_INVALID_GEOMETRY_ID)
             / len(hits["primID"])
         )
+
+    @cached_args_property
+    def camera_hits(self):
+        r"""dict: Hit information for the camera blaster."""
+        return self.compute_hits(self.camera_blaster)
 
     def render(self, values, value_miss=-1.0, blaster=None):
         r"""Image the scene.
@@ -470,6 +484,8 @@ class HothouseRayTracer(RayTracerBase):
                 when imaging the scene.
             value_miss (float, optional): Value that should be used for
                 pixels that do not hit anything.
+            blaster (hothouse.blaster.RayBlaster, optional): Blaster to
+                use if different than the camera blaster.
 
         Returns:
             np.ndarray: Ray tracer results for each pixel.
@@ -477,16 +493,11 @@ class HothouseRayTracer(RayTracerBase):
         """
         if blaster is None:
             blaster = self.camera_blaster
-        prev = False
-        try:
-            if hasattr(self.scene, 'buffer_as_primary'):
-                prev = self.scene.buffer_as_primary
-                self.scene.buffer_as_primary = True
-            # TODO: Pass multibounce to allow reflection etc.
-            hits = blaster.compute_count(self.scene)
-        finally:
-            if hasattr(self.scene, 'buffer_as_primary'):
-                self.scene.buffer_as_primary = prev
+            hits = self.camera_hits
+        else:
+            hits = self.compute_hits(blaster)
         out = self.raytrace_sample(
             hits, values, value_miss=value_miss)
-        return out.reshape((blaster.nx, blaster.ny))
+        out_shape = tuple([blaster.nx, blaster.ny]
+                          + list(values.shape[1:]))
+        return out.reshape(out_shape)

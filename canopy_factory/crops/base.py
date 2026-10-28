@@ -1528,32 +1528,48 @@ class SimplePlantParameter(PlantParameterBase):
                         if k.lower() not in args + ['x']]
             values = {k: k for k in args + args_opt}
             for k in args + args_opt:
-                if f'{k}reset' not in kwargs:
-                    continue
-                v = kwargs.pop(f'{k}reset')
-                if v is True:
-                    if k == 'b':
-                        values[k] = '1'
+                if f'{k}reset' in kwargs:
+                    v = kwargs.pop(f'{k}reset')
+                    if v is True:
+                        if k == 'b':
+                            values[k] = '1'
+                        else:
+                            values[k] = '0'
+                    elif isinstance(v, (str, int)):
+                        values[k] = f'{v}'
+                if f'{k}shift' in kwargs:
+                    v = kwargs.pop(f'{k}shift')
+                    if v is True:
+                        v = 1
+                    vprev = values[k]
+                    values[k] = f'({vprev} << {v})'
+                if f'{k}inc' in kwargs:
+                    v = kwargs.pop(f'{k}inc')
+                    assert f'{k}dec' not in kwargs
+                    if v is True:
+                        values[k] += ('+ageinc' if k == 'age' else '+1')
+                    elif isinstance(v, (str, int)):
+                        values[k] += f'+{v}'
+                    elif v is False:
+                        continue
                     else:
-                        values[k] = '0'
-                elif isinstance(v, (str, int)):
-                    values[k] = f'{v}'
-            for k in args + args_opt:
-                if f'{k}shift' not in kwargs:
-                    continue
-                v = kwargs.pop(f'{k}shift')
-                if v is True:
-                    v = 1
-                vprev = values[k]
-                values[k] = f'({vprev} << {v})'
-            for k in args + args_opt:
-                if f'{k}inc' not in kwargs:
-                    continue
-                v = kwargs.pop(f'{k}inc')
-                if v is True:
-                    values[k] += ('+ageinc' if k == 'age' else '+1')
-                elif isinstance(v, (str, int)):
-                    values[k] += f'+{v}'
+                        raise ValueError(f'{k}inc = {v}')
+                elif f'{k}dec' in kwargs:
+                    v = kwargs.pop(f'{k}dec')
+                    if v is True:
+                        values[k] += ('-ageinc' if k == 'age' else '-1')
+                    elif isinstance(v, (str, int)):
+                        values[k] += f'-{v}'
+                    elif v is False:
+                        continue
+                    else:
+                        raise ValueError(f'{k}dec = {v}')
+                if f'{k}min' in kwargs:
+                    v = kwargs.pop(f'{k}min')
+                    values[k] = f'min({v},{values[k]})'
+                if f'{k}max' in kwargs:
+                    v = kwargs.pop(f'{k}max')
+                    values[k] = f'max({v},{values[k]})'
             assert not kwargs
             out = [values[k] for k in args]
             if for_rule:
@@ -1617,11 +1633,12 @@ class SimplePlantParameter(PlantParameterBase):
             ParameterIndex.parameter_names
             if kidx.lower() in kwargs
         }
-        kws_index['unit_system'] = self.unit_system
+        unit_system = kwargs.pop("unit_system", self.root.unit_system)
+        kws_index['unit_system'] = unit_system
         with self.temporary_index(*args, **kws_index):
             out = self.get(k, **kwargs)
         if strip_units:
-            out = self.unit_system.convert(out, strip=True)
+            out = unit_system.convert(out, strip=True)
         return out
 
     @property
@@ -2582,6 +2599,10 @@ class FunctionPlantParameter(OptionPlantParameter):
             'type': 'scalar', 'subtype': 'float', 'default': 2.0 * np.pi,
             'description': 'Period of {parent} sinusoid function',
         },
+        'SigmoidCurvature': {
+            'type': 'scalar', 'subtype': 'float',
+            'description': 'Sigmoidal curvature from -1 to 1',
+        },
         'XOffset': {
             'type': 'scalar', 'subtype': 'float', 'default': 0.0,
             'description': ('Offset added to independent variable '
@@ -2643,6 +2664,7 @@ class FunctionPlantParameter(OptionPlantParameter):
         'pow': ['Amplitude', 'Exp', 'XOffset', 'YOffset'],
         'exp': ['Amplitude', 'Exp', 'XOffset', 'YOffset'],
         'logistic': ['Amplitude', 'XOffset', 'YOffset'],
+        'sigmoid': ['Amplitude', 'XOffset', 'YOffset', 'SigmoidCurvature'],
         'interp': ['XVals', 'YVals'],
         'curve': ['Curve'],
         'curve_patch': ['CurvePatch'],
@@ -2781,6 +2803,16 @@ class FunctionPlantParameter(OptionPlantParameter):
             xoffset = self.get('XOffset')
             yoffset = self.get('YOffset')
             out = (A / (1.0 + np.exp(-(v + xoffset)))) + yoffset
+        elif func == 'sigmoid':
+            A = self.get('Amplitude') / 2.0
+            xoffset = self.get('XOffset')
+            yoffset = self.get('YOffset')
+            k = self.get('SigmoidCurvature')
+            vx = (2 * v) + xoffset - 1.0
+            out = (
+                A * vx * (1.0 - k)
+                / (k - 2 * k * np.abs(vx) + 1)
+            ) + yoffset + 0.5
         elif func == 'interp':
             xvals = self.get('XVals')
             yvals = self.get('YVals')
@@ -3233,6 +3265,11 @@ class ScalarPlantParameter(SimplePlantParameter):
                             'distributions that push the value above '
                             'this value will be clipped to the maximum'),
         },
+        'ExcludeFromStdDevResample': {
+            'type': 'array',
+            'description': ('Index parameters that the distribution '
+                            'should not be resampled for'),
+        },
         'StdDev': DelayedPlantParameter(
             'scalar', specialize_name='StdDev',
             exclude=['Dist', 'StdDev', 'RelStdDev'],
@@ -3378,33 +3415,62 @@ class ScalarPlantParameter(SimplePlantParameter):
             object: Generated parameter value.
 
         """
+        dont_resample_index = self.get('ExcludeFromStdDevResample', [])
         base = self.get('', 1.0)
         self.log(f'base = {base}')
         stddev = self.get('StdDev', None)
         vmin = self.get('Min', None)
         vmax = self.get('Max', None)
         out = base
+        mods = {}
+        scale_after_dist = 1.0
         for k in self._modifiers:
             v = self.get(k, None)
             if v is not None:
+                kparam = self.parameters[k]
+                mods[k] = v
                 self.log(f'{k} = {v}')
+                if any(kidx in kparam.index_parameters
+                       for kidx in dont_resample_index):
+                    scale_after_dist *= v
+                    continue
                 out *= v
+        # if self.fullname.endswith("LeafAngle"):  # "Plastocron"):
+        #     print(mods)
+        #     print(base)
+        #     print(out)
+        #     import pdb; pdb.set_trace()
         if stddev is None:
             relstddev = self.get('RelStdDev', None)
             if relstddev is not None:
                 stddev = np.abs(relstddev * out)
         if stddev is not None:
-            self.log(f"SAMPLE STDDEV: {out}, {stddev}")
-            try:
-                out = self.sample_dist('normal', Mean=out, StdDev=stddev)
-            except BaseException:
-                self.log(f"SAMPLE STDDEV: {out}, {stddev}", force=True)
-                raise
+            kstddev = f'{self.fullname}SampleStdDev'
+            vstddev = self.cache.get(kstddev, None)
+            sample_index = copy.copy(self.current_index)
+            for k in dont_resample_index:
+                sample_index[k] = None
+            with self.cache.temporary_param(self.fullname, sample_index):
+                if kstddev not in self.cache:
+                    self.log(f"SAMPLE STDDEV: {out}, {stddev}")
+                    try:
+                        self.cache[kstddev] = self.sample_dist(
+                            'normal', Mean=out, StdDev=stddev)
+                        # if stddev == 0 and out > 0:
+                        #     print(kstddev, self.cache[kstddev])
+                        #     import pdb; pdb.set_trace()
+                    except BaseException:
+                        self.log(f"SAMPLE STDDEV: {out}, {stddev}", force=True)
+                        raise
+                vstddev = self.cache[kstddev]
+            out = vstddev
+        out *= scale_after_dist
         if vmin is not None and out < vmin:
             out = vmin
         if vmax is not None and out > vmax:
             out = vmax
-        return float(out)
+        self.log(f"final: {out}")
+        return out  # float(out)
 
 
 class CurvePlantParameter(SimplePlantParameter):
@@ -4620,9 +4686,11 @@ class GeometricComponentBase(ComponentBase, OptionPlantParameter):
                 # },
             },
             defaults={
-                'AgeFunc': 'linear',
-                'AgeFuncSlope': 1.0,
-                'AgeFuncIntercept': 0.0,
+                'AgeFunc': 'sigmoid',
+                'AgeFuncSigmoidCurvature': -0.9,
+                # 'AgeFunc': 'linear',
+                # 'AgeFuncSlope': 1.0,
+                # 'AgeFuncIntercept': 0.0,
             },
         ),
         Width=ScalarPlantParameter.specialize(
@@ -4670,9 +4738,11 @@ class GeometricComponentBase(ComponentBase, OptionPlantParameter):
                 # },
             },
             defaults={
-                'AgeFunc': 'linear',
-                'AgeFuncSlope': 1.0,
-                'AgeFuncIntercept': 0.0,
+                'AgeFunc': 'sigmoid',
+                'AgeFuncSigmoidCurvature': -0.9,
+                # 'AgeFunc': 'linear',
+                # 'AgeFuncSlope': 1.0,
+                # 'AgeFuncIntercept': 0.0,
             },
         ),
         Bend=ScalarPlantParameter.specialize(
@@ -5178,6 +5248,15 @@ class ApexComponent(ComponentBase):
         raise ValueError(f"Could not determine apex subcomponent: "
                          f"{self.subcomponents}")
 
+    @cached_property
+    def internode_subcomponent(self):
+        r"""str: Subcomponent name generating the internode."""
+        for x in self.subcomponents:
+            if x.endswith('Internode'):
+                return x
+        raise ValueError(f"Could not determine internode subcomponent: "
+                         f"{self.subcomponents}")
+
     def CheckProduceAge(self, *args, **kwargs):
         r"""Determine if an apex should age rather than produce.
 
@@ -5189,13 +5268,14 @@ class ApexComponent(ComponentBase):
             bool: True if the apex should age.
 
         """
+        kwargs["unit_system"] = self.root.unit_system
         idx = ParameterIndex(*args, **kwargs)
         node_var = self._node_var.title()
         if idx[node_var] > self.get(f"{node_var}Max"):
             return True
         if self._homogeneous_age:
             return False
-        if idx["Age"] >= self.get("Plastocron").value:
+        if idx["Age"] >= self.getfull("Plastocron", *args, **kwargs):
             return False
         if idx[node_var] == 0 and (idx["Age"] + idx["Time"] == 0):
             return False
@@ -5251,8 +5331,10 @@ class ApexComponent(ComponentBase):
             return []
         out = []
         if not self._homogeneous_age:
+            args = self.lsystem_args(for_rule=for_rule)
+            prefix = f'generator.{self.name}'
             out += [
-                f'plastochron = generator.{self.name}Plastocron()',
+                f'plastochron = {prefix}Plastocron({args})',
                 'time = time + age',
                 'if age >= plastochron:',
                 '    age = age - plastochron',
@@ -5263,10 +5345,68 @@ class ApexComponent(ComponentBase):
             for_rule=for_rule, dont_complete=dont_complete, **kwargs)
         return out
 
+    def produce_geometry(self, for_rule=False):
+        r"""Get the LSystem lines for producing the geometry.
+
+        Args:
+            for_rule (bool, optional): If True, format for a rule.
+
+        Returns:
+            list: Lsystem lines to produce the component geometry.
+
+        """
+        internode_component = self.root.parameters[
+            self.internode_subcomponent]
+        args = internode_component.lsystem_args(for_rule=for_rule)
+        prefix = f'generator.{internode_component.name}'
+        out_prefix = [
+            f'if {self._node_var} > 0:',
+            f'    {self._node_var} -= 1',
+        ]
+        if not self._homogeneous_age:
+            out_prefix += [
+                f'    plastochron = generator.{self.name}Plastocron({args})',
+                '    age += plastochron',
+                '    time -= plastochron',
+            ]
+        out = []
+        if 'Color' in internode_component.parameters:
+            out += [
+                f'nproduce SetColor({prefix}Color({args}))',
+            ]
+        if 'Width' in internode_component.parameters:
+            args_x = args
+            if 'NDivide' in internode_component.parameters:
+                args_x += ",x=1"
+            out = [
+                f'width = {prefix}Width({args_x})',
+                'if width > 0:',
+            ] + ['    ' + x for x in out] + [
+                '    nproduce _(width)',
+                '    produce &(90)@o^(90)',
+            ]
+        out += ['produce *']
+        return out_prefix + out
+
     @property
     def homomorphism(self):
         r"""list: Lsystem homomorphism rule lines."""
-        return self.produce_geometry()
+        out_produce = self.produce_geometry()
+        if not out_produce:
+            return []
+        out = self.production_check_remove()
+        out += [
+            'if generator.verbose_lpy:',
+            f'    print(f"Homomorphism {self.name}[{{age}},{{n}}]")',
+        ]
+        out += out_produce
+        args = self.lsystem_args()
+        if out:
+            out = [
+                f'component = generator.parameters[\"{self.name}\"]',
+                f'with component.temporary_index({args}):'
+            ] + ['    ' + x for x in out]
+        return out
 
 
 class BranchComponent(ApexComponent):
@@ -5764,10 +5904,11 @@ class PlantGenerator(ParameterCollection):
                             'property values (e.g. genotype and/or '
                             'genotypic class).'),
         },
-        Plastocron={
-            'type': 'scalar', 'subtype': 'float', 'units': 'days',
-            'description': 'Time between creation of leaves',
-        },
+        Plastocron=ScalarPlantParameter.specialize(
+            'plastocron',
+            _help='Time between creation of nodes',
+            _unit_dimension='time',
+        ),
         AgeInc={
             'type': 'scalar', 'subtype': 'float', 'units': 'days',
             'description': 'Increment that should be used to age the plant',

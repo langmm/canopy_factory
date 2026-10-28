@@ -64,7 +64,7 @@ class MaizeGenerator(MonocotGenerator):
         InternodeWidthNFuncIntercept=0.9,
         InternodeAngle=0.0,
         InternodeAngleStdDev=0.5,
-        InternodeAgeMature=1.0,
+        InternodeAgeMature=10.0,
         InternodeWidthXFuncSlopeAgeFuncAgeMature=8.0,
         InternodeRotationAngle=180,
         InternodeRotationAngleRelStdDev=0.1,

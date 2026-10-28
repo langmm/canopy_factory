@@ -32,6 +32,7 @@ dependencies = [
   "pyyaml",
   "scipy",
   "simulatr",
+  "tzdata",
   "yggdrasil-python-rapidjson",
 ]
 description = "Tool for generating and utilizing 3D meshes for simulated canopies"
@@ -92,6 +93,9 @@ dev = [
 [tool.setuptools]
 include-package-data = true
 packages = ["canopy_factory"]
+
+[tool.setuptools.package-data]
+canopy_factory = ["data/html/*"]
 
 [tool.setuptools.dynamic]
 readme = {file = "README.md", content-type = "text/markdown"}

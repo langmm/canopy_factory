@@ -1,6 +1,7 @@
 import os
 import copy
 import numpy as np
+import pdb
 import yggdrasil_rapidjson as rapidjson
 import argparse
 from collections import OrderedDict
@@ -88,6 +89,9 @@ class ParametrizeCropTask(TaskBase):
             'crop', dont_create=True,
             include=['id', 'data', 'data_year'],
             modifications={
+                'crop': {
+                    'append_choices': ['all'],
+                },
                 'id': {
                     'append_choices': ['default', 'all'],
                     'suffix_param': {
@@ -106,6 +110,17 @@ class ParametrizeCropTask(TaskBase):
                 'cond': True,
             },
         ),
+        (('--planting-spec-from-data', ), {
+            'nargs': '?',
+            'choices': [True, False, 'first', 'last', 'done'],
+            'default': False,
+            'const': True,
+            'help': (
+                'Use field data values for plot layout (row spacing, '
+                'planting density) and planting date'
+            ),
+            'suffix_param': {'cond': False},
+        }),
         arguments.ArgumentDescriptionSet([
             (('--piecewise-param', ), {
                 'type': str, 'nargs': '?', 'const': 'N',
@@ -206,6 +221,14 @@ class ParametrizeCropTask(TaskBase):
             self.replace_iterating_parameters()
 
     @classmethod
+    def adjust_args_from_data(cls, args):
+        if not getattr(args, "planting_spec_from_data", False):
+            return
+        spec = utils.DataProcessor.planting_spec_from_args(args)
+        for k, v in spec.items():
+            setattr(args, k, v)
+
+    @classmethod
     def adjust_args_internal(cls, args, **kwargs):
         r"""Adjust the parsed arguments including setting defaults that
         depend on other provided arguments.
@@ -218,8 +241,8 @@ class ParametrizeCropTask(TaskBase):
         """
         super(ParametrizeCropTask, cls).adjust_args_internal(args, **kwargs)
         idstr = args.id
-        if (((isinstance(idstr, str) and idstr.startswith('all'))
-             or isinstance(idstr, list))):
+        if cls.is_value_iterating(idstr):
+            # This is required when iterating over ids in parametrize
             idstr = None
         fdata = None
         if ((idstr is not None
@@ -301,6 +324,7 @@ class ParametrizeCropTask(TaskBase):
                 args.piecewise_ids = []
                 args.piecewise_files = []
                 args.piecewise_param_values = []
+        cls.adjust_args_from_data(args)
 
     @cached_property
     def generator_class(self):
@@ -795,6 +819,7 @@ class LayoutTask(TaskBase):
         # 74k 89k 104k 119k 133k
         # 76.2cm 51cm
         # 71712.34743198083 by default
+        # 74130.0 for 2026 field season (~30000 per acre)
         if args.periodic_canopy == "False":
             args.periodic_canopy = False
         if args.periodic_canopy is True:
@@ -1285,7 +1310,7 @@ class PlantMesh(utils.RegisteredClassBase):
         'plantids', 'componentids',
     ]
     _names_body_calc = [
-        'areas', 'height', 'face_centers',
+        'areas', 'height', 'face_centers', 'face_color',
     ]
     _names_sparse = [
         'face_start', 'face_stop',
@@ -1550,6 +1575,13 @@ class PlantMesh(utils.RegisteredClassBase):
         return vertices[faces, :].mean(axis=1)
 
     @cached_property
+    def face_color(self):
+        r"""np.ndarray: RGB colors of faces."""
+        faces = self.mesh_dict['face']
+        vertices = self.mesh_dict['vertex_colors']
+        return vertices[faces, :].mean(axis=1)
+
+    @cached_property
     def areas(self):
         r"""units.Quantity: Area of each face in the mesh."""
         return parse_quantity(self.mesh.areas, self.args.mesh_units**2)
@@ -1752,7 +1784,6 @@ class PlantMesh(utils.RegisteredClassBase):
                 except AssertionError:
                     # TODO: This can be removed once fully debugged
                     print("CONFLICTING", k, v_self, v_other)
-                    import pdb
                     pdb.set_trace()
                     raise
         nfaces_prev = self.nfaces
@@ -2047,6 +2078,7 @@ class GenerateTask(TaskBase):
             'include': [
                 'crop', 'id', 'data', 'data_year',
                 'debug_param', 'debug_param_prefix',
+                'planting_spec_from_data',
                 'piecewise_param', 'piecewise_param_values',
                 'piecewise_files', 'piecewise_ids',
             ],
@@ -2085,6 +2117,16 @@ class GenerateTask(TaskBase):
                         'cond': lambda x: (
                             x.canopy not in ['single', 'virtual',
                                              'virtual_single']),
+                    },
+                },
+                'planting_density': {
+                    'suffix_param': {
+                        'cond': lambda x: (
+                            x.planting_density is not None
+                            and x.canopy not in ['single', 'virtual',
+                                                 'virtual_single']),
+                        'conv': lambda x: int(x.value / 1000),
+                        'suffix': 'k',
                     },
                 },
                 'plant_count': {
@@ -2209,7 +2251,6 @@ class GenerateTask(TaskBase):
         """
         if args.age.string not in fname:
             print(args.age.string, fname)
-            import pdb
             pdb.set_trace()
             raise AssertionError('Reading the wrong file')
         if name == "generate":
@@ -2486,6 +2527,7 @@ class GenerateTask(TaskBase):
             'canopy': 'single', 'nrows': 1, 'ncols': 1,
             'output_parametrize': None,
             'output_generate': None,
+            'dont_write_generate': None,
         }
         inst = self.run_iteration(args_overwrite=args_overwrite)
         # TODO: Prime this in a systemic way
@@ -2533,6 +2575,8 @@ class GenerateTask(TaskBase):
                 self.log(f"Appending {imeshfile}")
                 imesh = self.read_output('generate', imeshfile)
                 mesh.append(imesh.shifted(*ishifts))
+                # if args.dont_write_generate:
+                #     os.remove(imeshfile)
         elif self.args.canopy == 'tile':
             for i in range(self.args.nrows):
                 ix = i * self.args.row_spacing
