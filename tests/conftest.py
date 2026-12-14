@@ -2,6 +2,7 @@ import pytest
 import os
 import copy
 import numpy as np
+import itertools
 from canopy_factory.utils import (
     get_class_registry, DataProcessor, units, cfg
 )
@@ -10,6 +11,7 @@ from canopy_factory.crops import PlantMesh
 
 _param_args = ['crop', 'id', 'data_year']
 _step_outputs = []
+_param_data = {}
 
 
 class NestedAssertionError(AssertionError):
@@ -95,6 +97,54 @@ def pytest_runtest_setup(item):
             pytest.skip(f"{k} = {vparam} not selected")
 
 
+def get_iteration_args(metafunc, args):
+    out = {}
+    if not (metafunc.cls and metafunc.cls._registry_name):
+        return out
+    params_iter = copy.deepcopy(metafunc.cls._params_iter)
+    params_data = metafunc.cls._params_data
+    if 'crop' not in params_iter:
+        params_iter['crop'] = list(get_class_registry().keys('crop'))
+    if args.get('id', None) == 'default' and 'data_year' not in args:
+        args = dict(args, data_year=None)
+    missing = [
+        k for k in params_iter.keys()
+        if k not in args
+    ]
+    if metafunc.config.getoption('ignore_data'):
+        # TODO: Add id='default'?
+        DataProcessor._ignore_data = True
+        missing_data = []
+    else:
+        missing_data = [
+            k for k in params_data
+            if k not in args and k not in params_iter
+        ]
+    if not (missing or missing_data):
+        return out
+    for values in itertools.product(*[params_iter[k]
+                                      for k in missing]):
+        iter_args = [dict(args, **{k: v for k, v in zip(missing, values)})]
+        if missing_data:
+            iter_args = [
+                dict(iter_args[0], **x)
+                for x in DataProcessor.available_param(
+                        missing_data, as_dict=True,
+                        **{k: v for k, v in iter_args[0].items()
+                           if k in ['crop', 'id', 'data_year']})
+            ]
+        for iargs in iter_args:
+            iid = '-'.join(str(iargs[k]) for k in missing_data + missing)
+            assert iid not in out
+            out[iid] = iargs
+    out = {
+        k: x for k, x in out.items()
+        if not (x.get("id", None) == "default"
+                and x.get("data_year", None) is not None)
+    }
+    return out
+
+
 def pytest_generate_tests(metafunc):
     if not (metafunc.cls and metafunc.cls._registry_name):
         return
@@ -169,6 +219,27 @@ def pytest_generate_tests(metafunc):
             kwargs.setdefault("scope", scope)
         else:
             raise TypeError(type(v))
+        if k == 'arguments':
+            names = args[0]
+            values = args[1]
+            ids = kwargs.get('ids', None)
+            assert isinstance(values, list)
+            if ids is None:
+                ids = [f'{k}{i}' for i in range(len(values))]
+            modified = False
+            for i in reversed(range(len(values))):
+                added_values = get_iteration_args(metafunc, values[i])
+                if not added_values:
+                    continue
+                ids = ids[:i] + [
+                    f'{ids[i]}-{kk}' for kk in added_values.keys()
+                ] + ids[(i + 1):]
+                values = values[:i] + list(
+                    added_values.values()) + values[(i + 1):]
+                modified = True
+            if modified:
+                args = (names, values)
+                kwargs['ids'] = ids
         params[k] = (args, kwargs)
         if k not in order:
             order_unsorted.append(k)

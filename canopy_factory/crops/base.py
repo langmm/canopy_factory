@@ -1639,6 +1639,8 @@ class SimplePlantParameter(PlantParameterBase):
             out = self.get(k, **kwargs)
         if strip_units:
             out = unit_system.convert(out, strip=True)
+            if isinstance(out, np.float32):
+                out = float(out)
         return out
 
     @property
@@ -4464,7 +4466,7 @@ class ComponentBase(SimplePlantParameter):
             out += self.produce_subcomponent(k, for_rule=for_rule,
                                              **kwargs)
         if not (dont_complete or out[-1].startswith('produce')):
-            out += ['produce [/(0)]']
+            out += ['produce [/(0.0)]']
         return out
 
     def production_check_remove(self, for_rule=False):
@@ -4488,7 +4490,7 @@ class ComponentBase(SimplePlantParameter):
             ]
         else:
             out += [
-                '    produce [/(0)]',
+                '    produce [/(0.0)]',
             ]
         return out
 

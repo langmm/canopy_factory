@@ -3926,6 +3926,8 @@ class TaskBase(SubparserBase):
             'idbase': {
                 'B73': 'blue',
                 'PHKW3': 'orange',
+                'PHHB9': 'purple',
+                'LH216': 'teal',
             },
             'location': {
                 'interior': 'blue',
@@ -4519,6 +4521,13 @@ class TaskBase(SubparserBase):
             if karg is None:
                 continue
             if karg in cls._lineprop_map[k] and karg != 'class':
+                if kws[karg] not in cls._lineprop_map[k][karg]:
+                    used = list(cls._lineprop_map[k][karg].values())
+                    unused = [
+                        x for x in cls._lineprop_map[k]['class']
+                        if x not in used
+                    ]
+                    cls._lineprop_map[k][karg][kws[karg]] = unused[0]
                 out[k] = cls._lineprop_map[k][karg][kws[karg]]
             else:
                 v = kws.get(karg, getattr(args, karg, None))

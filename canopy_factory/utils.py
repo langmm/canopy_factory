@@ -4492,15 +4492,46 @@ class DataProcessor:
             out = existing_param.join(os.path.splitext(out))
         return out
 
+    def matches_param(self, **kwargs):
+        r"""Check if this file contains data matching the provided
+        parameter values.
+
+        Args:
+            \*\*kwargs: Keyword arguments are treated as parameter name
+                value pairs that should be compared against the values
+                for this file. None will always match and a list will
+                match if this file contains at least one of the values in
+                the list.
+
+        Returns:
+            bool: True if this file matches, False otherwise.
+
+        """
+        for k, v in kwargs.items():
+            if v is None:
+                continue
+            if isinstance(v, str):
+                v = [v]
+            if k == 'data_year':
+                k = 'year'
+            if k == 'id':
+                if not any(iid in v for iid in self.ids):
+                    return False
+            else:
+                if getattr(self, k) not in v:
+                    return False
+        return True
+
     @classmethod
     def available_files(cls, crop=None, id=None, year=None,
-                        existing_param=False):
+                        data_year=None, existing_param=False):
         r"""Locate files containing data for a certain crop and/or year.
 
         Args:
             crop (str, optional): Crop name.
             id (str, optional): ID string to find files for.
             year (str, optional): Year that data was collected in.
+            data_year (str, optional): Alias for year for compatibility.
             existing_param (bool, optional): If True, only check
                 existing parameter files.
 
@@ -4510,6 +4541,9 @@ class DataProcessor:
         """
         if cls._ignore_data and not existing_param:
             return []
+        if data_year is not None:
+            assert year is None
+            year = data_year
         if isinstance(crop, list):
             out = []
             for x in crop:
@@ -4604,11 +4638,16 @@ class DataProcessor:
         return sorted(list(out))
 
     @classmethod
-    def available_param(cls, names, **kwargs):
+    def available_param(cls, names, include_default=False,
+                        as_dict=False, **kwargs):
         r"""Get a list of available data set parameters.
 
         Args:
             names (list): Names of data parameters to include.
+            include_default (bool, optional): If True, include the
+                default id.
+            as_dict (bool, optional): If True, return a list of parameter
+                dictionaries instead of tuples.
             **kwargs: Additional keyword arguments are passed to
                 available_files and used to select a subset of the
                 available data sets.
@@ -4617,24 +4656,49 @@ class DataProcessor:
             list: Set of tuples containing available named parameters.
 
         """
+
+        def _get_param_list(k, default=None):
+            v = kwargs.get(k, None)
+            if v is None:
+                v = default
+            elif isinstance(v, str):
+                v = [v]
+            return v
+
         out = []
+        ids = _get_param_list('id')
+        if include_default and (ids is None or 'default' in ids):
+            crops = _get_param_list('crop')
+            if crops is None:
+                crops = list(get_class_registry().keys('crop'))
+            for crop in crops:
+                x = {
+                    'crop': crop,
+                    'id': 'default',
+                    'year': None,
+                    'data_year': None,
+                }
+                out.append(tuple([
+                    x.get(k, kwargs.get(k, None)) for k in names
+                ]))
         for fname in cls.available_files(**kwargs):
             x = cls.from_file(fname)
             xparam = [getattr(x, k) if k != 'id' else None for k in names]
             if 'id' in names:
-                ids = kwargs.get('id', None)
-                if isinstance(ids, str):
-                    ids = [ids]
                 idx = names.index('id')
-                xids = (
-                    x.ids if not ids
-                    else [iid for iid in ids if x.contains_id(iid)]
-                )
+                xids = x.ids
+                if ids is not None:
+                    xids = [iid for iid in xids if iid in ids]
                 for iid in xids:
                     xparam[idx] = iid
                     out.append(tuple(xparam))
             else:
                 out.append(tuple(xparam))
+        if as_dict:
+            return [
+                {k: v for k, v in zip(names, x)}
+                for x in out
+            ]
         return out
 
     @cached_property
@@ -4655,6 +4719,11 @@ class DataProcessor:
     def year(self):
         r"""str: Year that the data was collected."""
         return self.metadata['year']
+
+    @property
+    def data_year(self):
+        r"""str: Year that the data was collected."""
+        return self.year
 
     @property
     def planting_date(self):
@@ -5183,7 +5252,7 @@ class DataProcessor:
             nlimits[1] = max(nlimits[1], max(x))
 
     def plot(self, fname=None, other=None, parameters=None,
-             overwrite=False):
+             overwrite=False, ids=None):
         r"""Plot the dependence of parameters on phytomer number.
 
         Args:
@@ -5193,6 +5262,7 @@ class DataProcessor:
             parameters (list, optional): Set of parameters to plot.
             overwrite (bool, optional): If True, overwrite the existing
                 file.
+            ids (list, optional): Subset of IDs to plot.
 
         Raises:
             RuntimeError: If fname exists and overwrite is False.
@@ -5217,9 +5287,13 @@ class DataProcessor:
             ax.set_xlabel('Phytomer Number')
             ax.set_ylabel(v)  # TODO: Add units
             for idstr in self.ids:
+                if ids is not None and idstr not in ids:
+                    continue
                 self.plot_var(ax, idstr, v, nlimits=nlimits)
             for iother in other:
                 for idstr in iother.ids:
+                    if ids is not None and idstr not in ids:
+                        continue
                     iother.plot_var(ax, idstr, v, nlimits=nlimits)
         nlimits[0] -= 1
         nlimits[1] += 1

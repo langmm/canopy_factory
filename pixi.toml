@@ -69,8 +69,12 @@ build-conda = {
     description = "Build the conda package with pixi publish"
 }
 regenerate-lpy = {
-    cmd = "python -m canopy_factory parametrize all --overwrite-lpy-model",
+    cmd = "python -m canopy_factory parametrize {{ crop }} --overwrite-lpy-model",
     description = "Regenerate the lpy models for all of the crops",
+    args = [{
+        arg = "crop",
+        default = "all",
+    }],
 }
 reprocess-maize-data = {
     cmd = "python scripts/process_CROPPS_maize_data.py --overwrite",
@@ -90,7 +94,6 @@ totals-maize-day = {
     cmd = "python -m canopy_factory totals maize sun --planting-spec-from-data --overwrite-totals-plot",
     description = "Plot totals over a day",
 }
-# UNTESTED
 totals-maize-season = {
     cmd = "python -m canopy_factory totals maize sun --planting-spec-from-data --overwrite-totals-plot --start-age planting",
     description = "Plot totals over a season",

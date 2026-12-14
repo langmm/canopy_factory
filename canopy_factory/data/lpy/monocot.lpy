@@ -87,7 +87,7 @@ Node(time,age,n,b):
     nproduce /(generator.NodeTiltAngle(time,age,n,b))
     for w in range(0, generator.LeafWMax()):
         nproduce [Leaf(time,age,n,b)]
-    produce [/(0)]
+    produce [/(0.0)]
 
 Leaf(time,age,n,b):
     component = generator.parameters["Leaf"]
@@ -109,7 +109,7 @@ Apex(time,age,n,b):
     component = generator.parameters["Apex"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Apex[{age},{n}]")
         if n > 0:
@@ -128,7 +128,7 @@ Internode(time,age,n,b):
     component = generator.parameters["Internode"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Internode[{age},{n}]")
         nproduce /(generator.InternodeRotationAngle(time,age,n,b))
@@ -153,7 +153,7 @@ Leaf(time,age,n,b):
     component = generator.parameters["Leaf"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Leaf[{age},{n}]")
         nproduce /(generator.LeafRotationAngle(time,age,n,b))

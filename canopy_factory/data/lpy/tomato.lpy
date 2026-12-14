@@ -115,7 +115,7 @@ Node(time,age,n,b,w,np,bp):
         nproduce [CompoundLeaf(time,age,n,b,w,np,bp)]
     for w in range(0, generator.FruitClusterWMax()):
         nproduce [FruitCluster(time,age,n,b,w,np,bp)]
-    produce [/(0)]
+    produce [/(0.0)]
 
 CotyledonComplex(time,age,n,b,w):
     component = generator.parameters["CotyledonComplex"]
@@ -135,7 +135,7 @@ CotyledonComplex(time,age,n,b,w):
     nproduce Petiole(time,age,n,b)
     for w in range(0, generator.CotyledonWMax()):
         nproduce [Cotyledon(time,age,n,b)]
-    produce [/(0)]
+    produce [/(0.0)]
 
 Petiole(time,age,n,b):
     component = generator.parameters["Petiole"]
@@ -173,7 +173,7 @@ CompoundLeaf(time,age,n,b,w,np,bp):
     nproduce Petiole(time,age,n,b)
     for bp in range(0, generator.CompoundLeafApexBpMax()):
         nproduce [CompoundLeafApex(time,age,n,b,w,0,bp)]
-    produce [/(0)]
+    produce [/(0.0)]
 
 CompoundLeafApex(time,age,n,b,w,np,bp):
     component = generator.parameters["CompoundLeafApex"]
@@ -218,7 +218,7 @@ CompoundLeafNode(time,age,n,b,w,np):
     nproduce /(generator.CompoundLeafNodeTiltAngle(time,age,n,b,w=w,np=np))
     for w in range(0, generator.LeafletComplexWMax()):
         nproduce [LeafletComplex(time,age,n,b,w,np)]
-    produce [/(0)]
+    produce [/(0.0)]
 
 LeafletComplex(time,age,n,b,w,np):
     component = generator.parameters["LeafletComplex"]
@@ -238,7 +238,7 @@ LeafletComplex(time,age,n,b,w,np):
     nproduce LeafletPetiole(time,age,n,b)
     for w in range(0, generator.LeafletWMax()):
         nproduce [Leaflet(time,age,n,b)]
-    produce [/(0)]
+    produce [/(0.0)]
 
 LeafletPetiole(time,age,n,b):
     component = generator.parameters["LeafletPetiole"]
@@ -276,7 +276,7 @@ FruitCluster(time,age,n,b,w,np,bp):
     nproduce FruitClusterPedicel(time,age,n,b) @Ge @Gc
     for bp in range(0, generator.FruitClusterApexBpMax()):
         nproduce [FruitClusterApex(time,age,n,b,w,0,bp)]
-    produce [/(0)]
+    produce [/(0.0)]
 
 FruitClusterPedicel(time,age,n,b):
     component = generator.parameters["FruitClusterPedicel"]
@@ -334,7 +334,7 @@ FruitClusterNode(time,age,n,b,w,np):
     nproduce /(generator.FruitClusterNodeTiltAngle(time,age,n,b,w=w,np=np))
     for w in range(0, generator.FruitingComplexWMax()):
         nproduce [FruitingComplex(time,age,n,b,w,np)]
-    produce [/(0)]
+    produce [/(0.0)]
 
 FruitingComplex(time,age,n,b,w,np):
     component = generator.parameters["FruitingComplex"]
@@ -490,7 +490,7 @@ Apex(time,age,n,b,w,np,bp):
     component = generator.parameters["Apex"]
     with component.temporary_index(time,age,n,b,w=w,np=np,bp=bp):
         if not component.CheckProduceComponent(time,age,n,b,w=w,np=np,bp=bp):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Apex[{age},{n}]")
         if n > 0:
@@ -509,7 +509,7 @@ Internode(time,age,n,b):
     component = generator.parameters["Internode"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Internode[{age},{n}]")
         nproduce /(generator.InternodeRotationAngle(time,age,n,b))
@@ -534,7 +534,7 @@ CotyledonComplex(time,age,n,b,w):
     component = generator.parameters["CotyledonComplex"]
     with component.temporary_index(time,age,n,b,w=w):
         if not component.CheckProduceComponent(time,age,n,b,w=w):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism CotyledonComplex[{age},{n}]")
         nproduce /(generator.CotyledonComplexRotationAngle(time,age,n,b,w=w))
@@ -549,7 +549,7 @@ Petiole(time,age,n,b):
     component = generator.parameters["Petiole"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Petiole[{age},{n}]")
         length = generator.PetioleLength(time,age,n,b)
@@ -570,7 +570,7 @@ Cotyledon(time,age,n,b):
     component = generator.parameters["Cotyledon"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Cotyledon[{age},{n}]")
         nproduce /(generator.CotyledonRotationAngle(time,age,n,b))
@@ -597,7 +597,7 @@ CompoundLeafApex(time,age,n,b,w,np,bp):
     component = generator.parameters["CompoundLeafApex"]
     with component.temporary_index(time,age,n,b,w=w,np=np,bp=bp):
         if not component.CheckProduceComponent(time,age,n,b,w=w,np=np,bp=bp):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism CompoundLeafApex[{age},{n}]")
         if np > 0:
@@ -612,7 +612,7 @@ CompoundLeafInternode(time,age,n,b):
     component = generator.parameters["CompoundLeafInternode"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism CompoundLeafInternode[{age},{n}]")
         length = generator.CompoundLeafInternodeLength(time,age,n,b)
@@ -633,7 +633,7 @@ LeafletComplex(time,age,n,b,w,np):
     component = generator.parameters["LeafletComplex"]
     with component.temporary_index(time,age,n,b,w=w,np=np):
         if not component.CheckProduceComponent(time,age,n,b,w=w,np=np):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism LeafletComplex[{age},{n}]")
         nproduce /(generator.LeafletComplexRotationAngle(time,age,n,b,w=w,np=np))
@@ -648,7 +648,7 @@ LeafletPetiole(time,age,n,b):
     component = generator.parameters["LeafletPetiole"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism LeafletPetiole[{age},{n}]")
         length = generator.LeafletPetioleLength(time,age,n,b)
@@ -669,7 +669,7 @@ Leaflet(time,age,n,b):
     component = generator.parameters["Leaflet"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Leaflet[{age},{n}]")
         nproduce /(generator.LeafletRotationAngle(time,age,n,b))
@@ -696,7 +696,7 @@ FruitClusterPedicel(time,age,n,b):
     component = generator.parameters["FruitClusterPedicel"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism FruitClusterPedicel[{age},{n}]")
         length = generator.FruitClusterPedicelLength(time,age,n,b)
@@ -717,7 +717,7 @@ FruitClusterApex(time,age,n,b,w,np,bp):
     component = generator.parameters["FruitClusterApex"]
     with component.temporary_index(time,age,n,b,w=w,np=np,bp=bp):
         if not component.CheckProduceComponent(time,age,n,b,w=w,np=np,bp=bp):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism FruitClusterApex[{age},{n}]")
         if np > 0:
@@ -732,7 +732,7 @@ FruitClusterInternode(time,age,n,b):
     component = generator.parameters["FruitClusterInternode"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism FruitClusterInternode[{age},{n}]")
         length = generator.FruitClusterInternodeLength(time,age,n,b)
@@ -753,7 +753,7 @@ FruitingComplex(time,age,n,b,w,np):
     component = generator.parameters["FruitingComplex"]
     with component.temporary_index(time,age,n,b,w=w,np=np):
         if not component.CheckProduceComponent(time,age,n,b,w=w,np=np):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism FruitingComplex[{age},{n}]")
         nproduce /(generator.FruitingComplexRotationAngle(time,age,n,b,w=w,np=np))
@@ -769,7 +769,7 @@ Pedicel(time,age,n,b):
     component = generator.parameters["Pedicel"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Pedicel[{age},{n}]")
         length = generator.PedicelLength(time,age,n,b)
@@ -790,7 +790,7 @@ Calyx(time,age,n,b,w):
     component = generator.parameters["Calyx"]
     with component.temporary_index(time,age,n,b,w=w):
         if not component.CheckProduceComponent(time,age,n,b,w=w):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Calyx[{age},{n}]")
         nproduce /(generator.CalyxRotationAngle(time,age,n,b,w=w))
@@ -804,7 +804,7 @@ Sepal(time,age,n,b,w):
     component = generator.parameters["Sepal"]
     with component.temporary_index(time,age,n,b,w=w):
         if not component.CheckProduceComponent(time,age,n,b,w=w):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Sepal[{age},{n}]")
         nproduce /(generator.SepalRotationAngle(time,age,n,b,w=w))
@@ -830,7 +830,7 @@ Bud(time,age,n,b,w):
     component = generator.parameters["Bud"]
     with component.temporary_index(time,age,n,b,w=w):
         if not component.CheckProduceComponent(time,age,n,b,w=w):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Bud[{age},{n}]")
         age_mature = generator.BudAgeMature(time,age,n,b,w=w)
@@ -851,7 +851,7 @@ Flower(time,age,n,b,w):
     component = generator.parameters["Flower"]
     with component.temporary_index(time,age,n,b,w=w):
         if not component.CheckProduceComponent(time,age,n,b,w=w):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Flower[{age},{n}]")
         age_mature = generator.FlowerAgeMature(time,age,n,b,w=w)
@@ -874,7 +874,7 @@ Pistil(time,age,n,b):
     component = generator.parameters["Pistil"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Pistil[{age},{n}]")
         nproduce /(generator.PistilRotationAngle(time,age,n,b))
@@ -899,7 +899,7 @@ Petal(time,age,n,b,w):
     component = generator.parameters["Petal"]
     with component.temporary_index(time,age,n,b,w=w):
         if not component.CheckProduceComponent(time,age,n,b,w=w):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Petal[{age},{n}]")
         nproduce /(generator.PetalRotationAngle(time,age,n,b,w=w))
@@ -926,7 +926,7 @@ Fruit(time,age,n,b):
     component = generator.parameters["Fruit"]
     with component.temporary_index(time,age,n,b):
         if not component.CheckProduceComponent(time,age,n,b):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Fruit[{age},{n}]")
         nproduce /(generator.FruitRotationAngle(time,age,n,b))
@@ -941,7 +941,7 @@ Branch(time,age,n,b,w,np,bp):
     component = generator.parameters["Branch"]
     with component.temporary_index(time,age,n,b,w=w,np=np,bp=bp):
         if not component.CheckProduceComponent(time,age,n,b,w=w,np=np,bp=bp):
-            produce [/(0)]
+            produce [/(0.0)]
         if generator.verbose_lpy:
             print(f"Homomorphism Branch[{age},{n}]")
         if n > 0:

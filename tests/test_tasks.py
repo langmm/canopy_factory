@@ -41,12 +41,13 @@ class TestTask(object, metaclass=utils.RegisteredMetaClass):
 
     _registry_key = 'task_test'
     _registry_name = None
-    _params = {
+    _params_iter = {
         'crop': ['maize'],
         'id': ['default'],
         # 'data_year': ['2024'],
     }
     _params_data = ['id', 'data_year']
+    _params = {}
     _compare_methods = {}
 
     @pytest.fixture(scope="class")
@@ -65,8 +66,9 @@ class TestTask(object, metaclass=utils.RegisteredMetaClass):
 
     @pytest.fixture(scope="class")
     @classmethod
-    def crop_class(cls, crop):
+    def crop_class(cls, arguments):
         r"""type: Crop generator class."""
+        crop = arguments["crop"]
         return utils.get_class_registry().get('crop', crop)
 
     @pytest.fixture
@@ -76,15 +78,9 @@ class TestTask(object, metaclass=utils.RegisteredMetaClass):
 
     @pytest.fixture(scope="class")
     @classmethod
-    def instance_kwargs(cls, task_class, crop_class,
-                        crop, id, data_year, arguments, test_output_dir):
+    def instance_kwargs(cls, task_class, arguments, test_output_dir):
         r"""dict: Keyword arguments for creating the instance."""
         out = {'output_dir': test_output_dir}
-        for k in ['crop'] + cls._params_data:
-            x = eval(k)
-            if arguments.get(k, x) != x:
-                pytest.skip(f'{k} specified by arguments')
-            out[k] = x
         for k in task_class._outputs_local:
             out[f'output_{k}'] = True
         out.update(**arguments)
@@ -260,12 +256,17 @@ class TestParametrizeCropTask(TestTask):
     r"""Class for testing parametrization."""
 
     _registry_name = 'parametrize'
-    _params = {  # Perform for all crops/ids
+    _params_iter = {}   # Perform for all crops/ids
+    _params = {
         'arguments': {
             'values': [
                 {},
                 {'crop': 'maize', 'id': 'B73_WT',
                  'piecewise_param': 'N', 'data_year': '2024'},
+            ],
+            'ids': [
+                'basic',
+                'piecewise',
             ],
         },
     }
@@ -275,15 +276,27 @@ class TestGenerateTask(TestTask):
     r"""Class for testing generate."""
 
     _registry_name = 'generate'
+    _params_iter = {
+        # 'crop': ['maize'],  # Uncomment to limit to maize
+    }
     _params = {
         'arguments': {
             'values': [
-                {'canopy': 'single', 'data_year': '2024'},
+                {'canopy': 'single', 'id': 'default'},
+                {'crop': 'maize', 'canopy': 'single',
+                 'data_year': '2024'},
                 {'crop': 'maize', 'id': 'default', 'canopy': 'unique',
                  'nrows': 2, 'ncols': 2},
                 {'crop': 'maize', 'id': 'default', 'canopy': 'tile'},
                 {'crop': 'maize', 'id': 'B73_WT', 'canopy': 'single',
                  'piecewise_param': 'N', 'data_year': '2024'},
+            ],
+            'ids': [
+                'single-default',
+                'single-maize-2024',
+                'unique',
+                'tile',
+                'piecewise',
             ],
         },
     }
@@ -309,8 +322,6 @@ class TestRayTraceTask(TestTask):
 
     _registry_name = 'raytrace'
     _params = {
-        'crop': ['maize'],
-        'id': ['default'],
         'arguments': {
             'values': [
                 {'crop': 'maize', 'id': 'default', 'canopy': 'single'},
@@ -386,6 +397,7 @@ class TestRenderTask(TestTask):
     r"""Class for testing render."""
 
     _registry_name = 'render'
+    _params_iter = TestRayTraceTask._params_iter
     _params = TestRayTraceTask._params
     _compare_methods = {
         'render_camera': 'approx',
@@ -396,15 +408,20 @@ class TestTotalsTask(TestTask):
     r"""Class for testing totals."""
 
     _registry_name = 'totals'
+    _params_iter = TestRayTraceTask._params_iter
     _params = {
-        'crop': ['maize'],
-        'id': ['default'],
         'arguments': {
             'values': [
                 dict(x, start_time='noon', value_range='1 hr',
                      step_count=1,
                      periodic_canopy=x.get("periodic_canopy", False))
                 for x in TestRayTraceTask._params['arguments']['values']
+                if x.get('canopy', None) != 'single' and 'time' not in x
+            ],
+            'ids': [
+                iid for iid, x in zip(
+                    TestRayTraceTask._params['arguments']['ids'],
+                    TestRayTraceTask._params['arguments']['values'])
                 if x.get('canopy', None) != 'single' and 'time' not in x
             ],
         },
@@ -438,9 +455,8 @@ class TestAnimateTask(TestTask):
     r"""Class for testing animate."""
 
     _registry_name = 'animate'
+    _params_iter = TestRayTraceTask._params_iter
     _params = {
-        'crop': ['maize'],
-        'id': ['default'],
         'arguments': {
             'values': [
                 TestTotalsTask._params['arguments']['values'][0],
@@ -448,6 +464,10 @@ class TestAnimateTask(TestTask):
                     inset_totals=True,
                     **TestTotalsTask._params['arguments']['values'][0]
                 ),
+            ],
+            'ids': [
+                TestTotalsTask._params['arguments']['ids'][0],
+                TestTotalsTask._params['arguments']['ids'][0] + '-inset',
             ],
         },
     }
@@ -463,17 +483,22 @@ class TestMatchQueryTask(TestTask):
 
     _registry_name = 'match_query'
     _params = {
-        'crop': ['maize'],
-        'id': ['B73_rdla'],
-        'data_year': ['2024'],
         'arguments': {
             'values': [
-                {'canopy': 'virtual_single',
-                 'vary': 'row_spacing',
-                 'tolerance': 0.1,
-                 'initial_value': 63.510483327203126,
-                 'dont_write_raytrace': True,
-                 'dont_write_raytrace_stats': True},
+                {
+                    'crop': 'maize',
+                    'id': 'B73_rdla',
+                    'data_year': '2024',
+                    'canopy': 'virtual_single',
+                    'vary': 'row_spacing',
+                    'tolerance': 0.1,
+                    'initial_value': 63.510483327203126,
+                    'dont_write_raytrace': True,
+                    'dont_write_raytrace_stats': True,
+                },
+            ],
+            'ids': [
+                'row_spacing',
             ],
         },
     }

@@ -11,7 +11,14 @@ def compare_data(crop, ids=None, years=None, dst=None,
     files = utils.DataProcessor.available_files(
         crop=crop, id=ids, year=years)
     data = [utils.DataProcessor.from_file(x) for x in files]
-    data[0].plot(fname=dst, other=data[1:], overwrite=overwrite)
+    if dst is True:
+        dst = f'compare_{crop}'
+        if years:
+            dst += '_' + '_'.join(years)
+        if ids:
+            dst += '_' + '_'.join(ids)
+        dst += '.png'
+    data[0].plot(fname=dst, other=data[1:], overwrite=overwrite, ids=ids)
 
 
 if __name__ == "__main__":
@@ -32,7 +39,7 @@ if __name__ == "__main__":
         nargs="+",
     )
     parser.add_argument(
-        '--dst', type=str,
+        '--dst', type=str, nargs='?', const=True,
         help=(
             "Path to file where the plot should be saved. If a relative "
             "path is provided, it will be placed inside the input "
