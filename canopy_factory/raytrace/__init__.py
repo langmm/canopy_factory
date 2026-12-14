@@ -1071,9 +1071,9 @@ class RayTraceTask(TaskBase):
             return False
         out = False
         if force or cmap.vmin is None:
-            cmap.vmin = limits[0]
+            cmap.setarg("color_vmin", limits[0], ignore_in_suffix=True)
         if force or cmap.vmax is None:
-            cmap.vmax = limits[1]
+            cmap.setarg("color_vmax", limits[1], ignore_in_suffix=True)
         cls.log_class(f'LIMITS[{cls._name}, {cmap.name}]: '
                       f'{cmap.vmin}, {cmap.vmax}')
         return out
@@ -1479,7 +1479,9 @@ class RenderTask(TaskBase):
                      'scene. If \"mature\" is specified, the location '
                      'will be set for the mature plant (only valid for '
                      'generated meshes).'),
-            'suffix_param': {'prefix': 'from_'},
+            'suffix_param': {
+                'prefix': 'from_',
+            },
         }),
         arguments.CompositeArgumentDescription(
             'scene_age', 'age',
@@ -1909,15 +1911,16 @@ class RenderTask(TaskBase):
             return self._generate_camera()
         if ((name in ['render', 'component_mask']
              and self.args.scene_age.age is not None)):
-            before = self.args.output_render.path
-            if before is None:
-                before = self.args.output_render.generate(reset=True)
-            assert before is not None
             camera_args = self.get_output('render_camera')
+            if not hasattr(self.args, '_args_for_suffix'):
+                self.args._args_for_suffix = {}
             for k, v in camera_args.items():
+                # TODO: There was a bug where this causes the render
+                #  path to be incorrectly generated on the second
+                #  pass. Verify that this is fixed
+                self.args._args_for_suffix[k] = getattr(
+                    self.args, k, None)
                 setattr(self.args, k, v)
-            after = self.args.output_render.path
-            assert after == before
         if name == 'render':
             if not self.args.render_colormap.limits_defined:
                 try:

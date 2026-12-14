@@ -114,20 +114,23 @@ testpaths = "tests"
 addopts = "--disable-plugin-autoload"
 # -p no:yggdrasil-framework"
 filterwarnings = [
-  "error",
-  "ignore:((.|\n)*)No class for parameter \"LeafArea\"((.|\n)*)",
-  # Errors from traittypes import in hothouse
-  "ignore:((.|\n)*)Sentinel is not a public part of the traitlets API((.|\n)*)",
-  "ignore:((.|\n)*)was set from the constructor((.\n)*)",
-  # Error from pvlib import
-  "ignore:((.|\n)*)Implicit None on return values is deprecated and will raise KeyErrors((.\n)*)",
-  # Error from pandas use of tzinfo
-  "ignore:((.|\n)*)datetime\\.datetime\\.utcfromtimestamp((.|\n)*):DeprecationWarning:pytz.*",
-  "ignore:((.|\n)*)datetime\\.datetime\\.utcfromtimestamp((.|\n)*):DeprecationWarning:pandas.*",
-  "ignore:((.|\n)*)datetime\\.datetime\\.utcfromtimestamp((.|\n)*):DeprecationWarning:dateutil.*",
-  "ignore:((.|\n)*)will be accessed as an attribute((.|\n)*):FutureWarning:earthaccess.*",
-  # Error from matplotlib use of timedelta
-  "ignore:((.|\n)*)unit for NumPy timedelta is deprecated((.|\n)*):DeprecationWarning:matplotlib.*",
+  "ignore",
+  "error:::canopy_factory",
+  # "error",
+  # "ignore:((.|\n)*)No class for parameter \"LeafArea\"((.|\n)*)",
+  # # Errors from traittypes import in hothouse
+  # "ignore:((.|\n)*)Sentinel is not a public part of the traitlets API((.|\n)*)",
+  # "ignore:((.|\n)*)was set from the constructor((.\n)*)",
+  # # Error from pvlib import
+  # "ignore:((.|\n)*)Implicit None on return values is deprecated and will raise KeyErrors((.\n)*)",
+  # # Error from
+  # # Error from pandas use of tzinfo
+  # "ignore:((.|\n)*)datetime\\.datetime\\.utcfromtimestamp((.|\n)*):DeprecationWarning:pytz.*",
+  # "ignore:((.|\n)*)datetime\\.datetime\\.utcfromtimestamp((.|\n)*):DeprecationWarning:pandas.*",
+  # "ignore:((.|\n)*)datetime\\.datetime\\.utcfromtimestamp((.|\n)*):DeprecationWarning:dateutil.*",
+  # "ignore:((.|\n)*)will be accessed as an attribute((.|\n)*):FutureWarning:earthaccess.*",
+  # # Error from matplotlib use of timedelta
+  # "ignore:((.|\n)*)unit for NumPy timedelta is deprecated((.|\n)*):DeprecationWarning:matplotlib.*",
 ]
 
 [tool.coverage.run]

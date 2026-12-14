@@ -1059,6 +1059,7 @@ class CompositeArgument(arguments.RegisteredArgumentClassDict):
         if defaults is None:
             defaults = {}
         self._defaults_set = []
+        self._args_for_suffix = {}
         self.name_base = name_base
         self.base = None
         self.optional = optional
@@ -1162,6 +1163,7 @@ class CompositeArgument(arguments.RegisteredArgumentClassDict):
 
         """
         self._defaults_set.clear()
+        self._args_for_suffix.clear()
         if self.name_base is not None:
             self.base = self.from_args(
                 args, name=self.name_base, name_base=self.name_base,
@@ -1169,16 +1171,32 @@ class CompositeArgument(arguments.RegisteredArgumentClassDict):
             )
         super(CompositeArgument, self).reset(
             args, args_overwrite=args_overwrite)
+        if getattr(args, '_args_for_suffix', None):
+            for k, kbook in self.argument_names(include='both'):
+                if kbook in args._args_for_suffix:
+                    self._args_for_suffix[k] = (
+                        args._args_for_suffix[kbook])
 
-    def setarg(self, name, value):
+    def setarg(self, name, value, ignore_in_suffix=False):
         r"""Set an argument value.
 
         Args:
             name (str): Argument name.
             value (object): Argument value.
+            ignore_in_suffix (bool, optional): If True, the new value
+                should not be used when generating the file suffix and
+                the previous value will be cached for this purpose.
 
         """
+        if ignore_in_suffix:
+            self._args_for_suffix[name] = self.args[name]
         super(CompositeArgument, self).setarg(name, value)
+        self.clear_defaults()
+
+    def clear_defaults(self):
+        r"""Clear arguments set to defaults."""
+        for k in self._defaults_set:
+            self.args[k] = None
         self._defaults_set.clear()
 
     @classmethod
@@ -2456,11 +2474,12 @@ class ColorMapArgument(CompositeArgument):
         r"""str: String representation of the colormap."""
         out = f"{self.colormap}_{self.scaling}"
         out_extra = ""
-        if self.vmin:
-            out_extra += arguments.SuffixGenerator._value2str(self.vmin)
-        if self.vmax:
-            out_extra += "to" + arguments.SuffixGenerator._value2str(
-                self.vmax)
+        vmin = self._args_for_suffix.get('color_vmin', self.vmin)
+        vmax = self._args_for_suffix.get('color_vmax', self.vmax)
+        if vmin:
+            out_extra += arguments.SuffixGenerator._value2str(vmin)
+        if vmax:
+            out_extra += "to" + arguments.SuffixGenerator._value2str(vmax)
         if out_extra:
             out += f"_{out_extra}"
         return out
@@ -4221,7 +4240,10 @@ class TaskBase(SubparserBase):
                 args_external += ['_crop_ages']
             elif not for_serialization:
                 args_external += ['_crop_ages_function']
-        out = {cls._registry_key: args_overwrite[cls._registry_key]}
+        out = {
+            cls._registry_key: args_overwrite[cls._registry_key],
+            '_args_for_suffix': {},
+        }
         for arg in cls._arguments.flatten():
             k = arg.dest
             if k in args_overwrite:
@@ -4242,6 +4264,9 @@ class TaskBase(SubparserBase):
                         if kkbook not in out:
                             out[kkbook] = args_overwrite[kkbook]
                         continue
+                    if kk in v._args_for_suffix:
+                        out['_args_for_suffix'][kkbook] = (
+                            v._args_for_suffix[kk])
                     if v.ignored(kk) or (kk in v._defaults_set
                                          and kkbook != k):
                         continue
@@ -6692,7 +6717,8 @@ class ExploreParametersTaskBase(IterationTaskBase):
             stop_time.ignore_date = True
             # TODO: Update this to allow aging during a single day?
             args.dont_age = True
-        stop_time.update_args(args, name='time')
+        # stop_time.update_args(args, name='time')
+        start_time.update_args(args, name='time')
         if args.dont_age:
             start_time.ignore_age = True
 

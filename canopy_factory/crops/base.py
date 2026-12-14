@@ -2764,7 +2764,8 @@ class FunctionPlantParameter(OptionPlantParameter):
                 k: self.get(k, None) for k in self.variable_parameters
             }
             variables["self"] = self
-            out = eval(expression, globals={}, locals=variables)
+            out = eval(expression, {}, variables)
+            # out = eval(expression, globals={}, locals=variables)
             return out
         v = self.get(self.namevar)
         if func == 'alias':

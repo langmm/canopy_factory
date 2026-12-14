@@ -1512,6 +1512,25 @@ class ArgumentDescription(ArgumentDescriptionABC):
             return
         parser.add_argument(*self.keys, **kws)
 
+    def from_args_for_suffix(self, args, output, **kwargs):
+        r"""Get the argument in a form for generating the suffix.
+
+        Args:
+            args (argparse.Namespace): Parsed arguments.
+            output (str): Name of output to generate suffix for.
+            \*\*kwargs: Additional keyword arguments are passed to the
+                parent class.
+
+        Returns:
+            object: Argument value.
+
+        """
+        if self.ignored:
+            return None
+        if self.dest in getattr(args, "_args_for_suffix", {}):
+            return args._args_for_suffix[self.dest]
+        return super().from_args_for_suffix(args, output, **kwargs)
+
     def from_args(self, args, default=NoDefault):
         r"""Construct the argument from an argument namespace.
 

@@ -1,7 +1,7 @@
 import pytest
 import os
+import copy
 import uuid
-import shutil
 from canopy_factory import utils
 from canopy_factory.cli import IterationTaskBase
 # TODO
@@ -182,7 +182,8 @@ class TestTask(object, metaclass=utils.RegisteredMetaClass):
         if (((create_missing_data and not os.path.isfile(fname_expected))
              or overwrite_existing_data)):
             print(f"Creating test file: {fname_expected}")
-            shutil.copyfile(fname_actual, fname_expected)
+            instance._write_output(instance.args, output, fname_expected,
+                                   copy.deepcopy(data_actual))
         if compare_method.startswith('bytes'):
             with open(fname_actual, 'rb') as fd:
                 data_actual = fd.read()

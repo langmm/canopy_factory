@@ -81,7 +81,6 @@ regenerate-param-maize = {
     description = "Regenerate parameter files for all years",
     depends-on = ["reprocess-maize-data"],
 }
-# UNTESTED
 generate-maize-unique = {
     cmd = "python -m canopy_factory generate maize --canopy unique --output-generate",
     description = "Generate a canopy from unique plants",
