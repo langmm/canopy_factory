@@ -10,9 +10,9 @@ channels = ["conda-forge", "openalea3"]
 platforms = ["osx-64", "osx-arm64", "linux-64", "win-64"]
 
 [dependencies]
-python = ">=3.11"
+python = ">=3.11,<3.14"  # Upper bound set by openalea.lpy
+hothouse = ">=0.1.0"
 ffmpeg = "*"
-git-changelog = "*"
 imageio = "*"
 matplotlib = ">=3.10.0"
 numpy = ">=1.13.0"
@@ -33,7 +33,6 @@ yggdrasil-python-rapidjson = "*"
 # sundials = ">=5.7.0"  # For building ePhotosynthesis_C
 
 [pypi-dependencies]
-hothouse = ">=0.1.0"
 canopy_factory = { path = ".", editable = true }
 
 [feature.test.dependencies]
@@ -41,33 +40,74 @@ pytest = ">=8.4"
 pytest-cov = ">=4.1"
 
 [feature.docs.dependencies]
-sphinx = ">=7.2"
 myst-parser = ">=2.0"
 numpydoc = ">=1.6"
-sphinx-copybutton = ">=0.5"
+sphinx = ">=7.2"
 sphinx-book-theme = ">=1.1"
+sphinx-copybutton = ">=0.5"
 
 [feature.dev.dependencies]
 conda-index = "*"
 flake8 = "*"
-git-changelog = "*"
+gh = "*"
+git = "*"
+git-cliff = "*"
+git-changelog = "*"  # Replaced with git-cliff after next release
 python-build = ">=1.6.1"
 setuptools = ">=61.0"
 setuptools_scm = "*"
 
-[tasks]
-test = { cmd = "pytest", description = "Run the test suite" }
-lint = { cmd = "flake8 canopy_factory tests", description = "Lint the codebase" }
-docs = { cmd = "sphinx-build docs/source docs/build", description = "Build the documentation" }
-doctest = { cmd = "sphinx-build -b doctest docs/source docs/build", description = "Build the documentation doctests" }
+[feature.test.tasks]
+test = {
+  cmd = "pytest",
+  description = "Run the test suite"
+}
+
+[feature.docs.tasks]
+docs = {
+  cmd = "sphinx-build docs/source docs/build",
+  description = "Build the documentation"
+}
+doctest = {
+  cmd = "sphinx-build -b doctest docs/source docs/build",
+  description = "Run the documentation doctests"
+}
+
+[feature.dev.tasks]
+lint = {
+  cmd = "flake8 canopy_factory tests",
+  description = "Lint the codebase"
+}
 changelog = {
+    # cmd = "git-cliff --unreleased --bump --prepend",
     cmd = "git-changelog",
     description = "Update the change log"
 }
 build-conda = {
-    cmd = "pixi publish --path recipe --target-dir build",
+    cmd = "pixi publish --path recipe --target-dir build_conda",
     description = "Build the conda package with pixi publish"
 }
+refresh-borrowed = {
+    description = "Copy dev utilities from yggdrasil_rapidjson",
+    cmd = """
+    mkdir -p githooks
+    cp ../yggdrasil_rapidjson/githooks/* ./githooks/
+    cp ../yggdrasil_rapidjson/scripts/update_version.py ./scripts/
+    sed -i.bak 's/1.2.3.4/1.2.3/g' ./scripts/update_version.py
+    """,
+}
+setup-hooks = {
+    description = "Enable the tracked git hooks in githooks/",
+    cmd = "git config core.hooksPath githooks",
+    depends-on = ["refresh-borrowed"],
+}
+update-version = {
+    description = "Update the version",
+    cmd = "python scripts/update_version.py",
+    depends-on = ["refresh-borrowed"],
+}
+
+[tasks]
 regenerate-lpy = {
     cmd = "python -m canopy_factory parametrize {{ crop }} --overwrite-lpy-model",
     description = "Regenerate the lpy models for all of the crops",
@@ -146,17 +186,25 @@ python = "3.12.*"
 
 [feature.py313.dependencies]
 python = "3.13.*"
+sphinx = ">=8.2.3"
 
 # [feature.py314.dependencies]
 # python = "3.14.*"
+# sphinx = ">=8.2.3"
+
+# This is the python version used by the non-specific environments
+# There is an issue with sphinx in Python 3.13 where the virtual env
+#   version is not found at build time
+[feature.pydef.dependencies]
+python = "3.12.*"
+sphinx = ">=8.2.3"
 
 [environments]
-default = ["test", "docs", "dev", "apsimx"]
-dev = ["test", "docs", "dev", "apsimx"]
-test = ["test"]
-docs = ["docs"]
-py311 = ["test", "py311", "apsimx"]
-py312 = ["test", "py312", "apsimx"]
-py313 = ["test", "py313", "apsimx"]
-# py314 = ["test", "py314", "apsimx"]
-prod = ["apsimx"]
+default = ["pydef", "test", "docs", "dev", "apsimx"]
+prod = ["pydef", "apsimx"]
+test = ["pydef", "test"]
+docs = ["pydef", "docs"]
+py311 = ["py311", "test", "apsimx"]
+py312 = ["py312", "test", "apsimx"]
+py313 = ["py313", "test", "apsimx"]
+# py314 = ["py314", "test", "apsimx"]

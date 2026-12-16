@@ -1,4 +1,4 @@
-name: Build and test
+name: Run tests
 
 on:
   push:
@@ -13,12 +13,12 @@ jobs:
     name: Lint the package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: prefix-dev/setup-pixi@v0.11.2
         with:
-          environments: dev
+          environments: default
       - name: Lint
-        run: pixi run -e dev lint
+        run: pixi run -e default lint
 
   test:
     name: Run tests on ${{ matrix.os }}, ${{ matrix.environment }}
@@ -26,7 +26,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pixi environments, one per supported Python version
         environment: [py311, py312, py313]
         os: [ubuntu-latest]
         include:
@@ -36,7 +35,7 @@ jobs:
             os: windows-latest
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-tags: true
       - uses: prefix-dev/setup-pixi@v0.11.2
@@ -57,20 +56,20 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-tags: true
       - uses: prefix-dev/setup-pixi@v0.11.2
         with:
-          environments: dev
+          environments: default
       - name: Build a binary wheel and a source tarball
-        run: pixi run -e dev python -m build
+        run: pixi run -e default python -m build
 
   docs:
     name: Build the docs
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-tags: true
     - name: Set up pixi
@@ -89,8 +88,8 @@ jobs:
     if: always()
     steps:
       - name: All tests ok
-        if: ${{ !(contains(needs.*.result, 'failure')) }}
+        if: ${{ !(contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
         run: exit 0
       - name: Some tests failed
-        if: ${{ contains(needs.*.result, 'failure') }}
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: exit 1

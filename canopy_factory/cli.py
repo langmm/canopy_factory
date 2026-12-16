@@ -5739,7 +5739,7 @@ class TaskBase(SubparserBase):
             object: Output named by output_name.
 
         """
-        output_names = self.enabled_outputs()
+        output_names = self.enabled_outputs(for_write=True)
         if output_name is None:
             output_name = self._name
         # TODO: Allow this to be delayed or disabled if only one

@@ -1,3 +1,7 @@
+# Configuration files
+.canopy_factory.ini
+.simulatr.ini
+
 # Test image data
 tests/data/render
 tests/data/totals_plot
